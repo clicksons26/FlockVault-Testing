@@ -12,12 +12,16 @@ window.fvInitTestingRls = readAccount => {
   const button = document.getElementById('fvTestingRlsRun');
   const status = document.getElementById('fvTestingRlsStatus');
   const results = document.getElementById('fvTestingRlsResults');
-  const labels = ['Own farm', 'Own membership', 'Farm A farm', 'Farm A memberships', 'Farm A test bird'];
-  let activeUserId;
+  const labelsByFarm = {
+    [farmA]: ['Own farm', 'Own membership', 'Own test bird', 'Farm B farm', 'Farm B memberships'],
+    [farmB]: ['Own farm', 'Own membership', 'Farm A farm', 'Farm A memberships', 'Farm A test bird']
+  };
+  let labels = [];
+  let activeAccount;
   let running = false;
 
   function eligible({ api, ctx, me }) {
-    return api?.supabaseUrl === testingProject && ctx?.farm_id === farmB &&
+    return api?.supabaseUrl === testingProject && [farmA, farmB].includes(ctx?.farm_id) &&
       ctx.role === 'owner' && Boolean(me?.id);
   }
 
@@ -35,10 +39,15 @@ window.fvInitTestingRls = readAccount => {
 
   function update() {
     const account = readAccount();
-    const userId = eligible(account) ? account.me.id : undefined;
-    panel.classList.toggle('hidden', !userId);
-    if (activeUserId !== userId) reset();
-    activeUserId = userId;
+    const next = eligible(account) ? account : undefined;
+    panel.classList.toggle('hidden', !next);
+    if (activeAccount?.me.id !== next?.me.id ||
+        activeAccount?.ctx.farm_id !== next?.ctx.farm_id ||
+        activeAccount?.api !== next?.api) {
+      labels = next ? labelsByFarm[next.ctx.farm_id] : [];
+      reset();
+    }
+    activeAccount = next;
   }
 
   // Display database and PostgREST codes. Auth errors can use an HTTP status.
@@ -52,25 +61,39 @@ window.fvInitTestingRls = readAccount => {
   button.addEventListener('click', async () => {
     const account = readAccount();
     if (running || !eligible(account)) return;
-    const { api, me } = account;
+    const { api, ctx, me } = account;
+    const ownFarm = ctx.farm_id;
+    const isFarmA = ownFarm === farmA;
+    const ownLabel = isFarmA ? 'Farm A' : 'Farm B';
+    const foreignFarm = isFarmA ? farmB : farmA;
+    const foreignLabel = isFarmA ? 'Farm B' : 'Farm A';
+    let sessionChanged = false;
+    let subscription;
     const stillActive = () => {
       const current = readAccount();
-      return eligible(current) && current.api === api && current.me.id === me.id;
+      return !sessionChanged && eligible(current) && current.api === api && current.me.id === me.id &&
+        current.ctx.farm_id === ownFarm;
     };
 
+    update();
     running = true;
     button.disabled = true;
     results.hidden = true;
     reset();
-    status.textContent = 'Verifying the Farm B session…';
+    status.textContent = `Verifying the ${ownLabel} session…`;
 
     try {
+      const authState = api.auth.onAuthStateChange((event, session) => {
+        if (event === 'SIGNED_OUT' || session?.user?.id !== me.id) sessionChanged = true;
+      });
+      subscription = authState.data.subscription;
+
       const { data, error } = await api.auth.getUser();
       if (!stillActive()) return;
       if (error || data?.user?.id !== me.id) {
         status.textContent = error
-          ? `Farm B session verification failed. ${errorCode(error, error.status)}.`
-          : 'Farm B session could not be verified.';
+          ? `${ownLabel} session verification failed. ${errorCode(error, error.status)}.`
+          : `${ownLabel} session could not be verified.`;
         return;
       }
 
@@ -92,26 +115,36 @@ window.fvInitTestingRls = readAccount => {
         }
       }
 
-      status.textContent = 'Checking Farm B access…';
-      const controls = await Promise.all([
-        check(0, count('farms', 'id').eq('id', farmB), 1),
-        check(1, count('farm_members', 'farm_id').eq('farm_id', farmB).eq('user_id', me.id).eq('role', 'owner'), 1)
-      ]);
+      const countBirdA = () => count('farm_records', 'id')
+        .eq('farm_id', farmA).eq('record_type', 'bird').eq('id', birdA);
+
+      status.textContent = `Checking ${ownLabel} access…`;
+      const ownerVerified = await check(1, count('farm_members', 'farm_id')
+        .eq('farm_id', ownFarm).eq('user_id', me.id).eq('role', 'owner'), 1);
       if (!stillActive()) return;
-      if (!controls.every(Boolean)) {
-        status.textContent = 'Cross-farm checks skipped because the own-farm controls did not pass.';
-        return;
+
+      const ownChecks = [];
+      if (ownerVerified) {
+        ownChecks.push(check(0, count('farms', 'id').eq('id', ownFarm), 1));
+        if (isFarmA) ownChecks.push(check(2, countBirdA(), 1));
+      }
+      const controls = await Promise.all(ownChecks);
+      if (!stillActive()) return;
+
+      const controlsPassed = ownerVerified && controls.every(Boolean);
+      if (controlsPassed) {
+        status.textContent = `Checking whether ${foreignLabel} rows are visible…`;
+        const offset = isFarmA ? 3 : 2;
+        const foreignChecks = [
+          check(offset, count('farms', 'id').eq('id', foreignFarm), 0),
+          check(offset + 1, count('farm_members', 'farm_id').eq('farm_id', foreignFarm), 0)
+        ];
+        if (!isFarmA) foreignChecks.push(check(4, countBirdA(), 0));
+        await Promise.all(foreignChecks);
+        if (!stillActive()) return;
       }
 
-      status.textContent = 'Checking whether Farm A rows are visible…';
-      await Promise.all([
-        check(2, count('farms', 'id').eq('id', farmA), 0),
-        check(3, count('farm_members', 'farm_id').eq('farm_id', farmA), 0),
-        check(4, count('farm_records', 'id').eq('farm_id', farmA)
-          .eq('record_type', 'bird').eq('id', birdA), 0)
-      ]);
-      if (!stillActive()) return;
-      status.textContent = 'Rechecking the Farm B session…';
+      status.textContent = `Rechecking the ${ownLabel} session…`;
       const verified = await api.auth.getUser();
       if (!stillActive()) return;
       if (verified.error || verified.data?.user?.id !== me.id) {
@@ -120,17 +153,23 @@ window.fvInitTestingRls = readAccount => {
           (verified.error ? ` ${errorCode(verified.error, verified.error.status)}.` : '');
         return;
       }
-      status.textContent = 'Read-only checks finished.';
+      status.textContent = controlsPassed
+        ? 'Read-only checks finished.'
+        : ownerVerified
+          ? 'Cross-farm checks skipped because the own-farm controls did not pass.'
+          : 'Other checks skipped because the owner membership could not be verified.';
     } catch {
       if (stillActive()) {
         reset();
         status.textContent = 'The checks could not finish. Results cleared.';
       }
     } finally {
+      subscription?.unsubscribe();
       running = false;
       button.disabled = false;
       if (!stillActive()) reset();
       update();
+      if (sessionChanged) status.textContent = 'Session changed during the checks. Results cleared.';
       results.hidden = false;
     }
   });
