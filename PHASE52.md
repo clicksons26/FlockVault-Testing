@@ -44,3 +44,13 @@
 
 ## Testing status
 JavaScript parsed successfully with Node. A browser-based test was prepared but not executed successfully in the current environment because the Chromium binary is unavailable. The TESTING SQL migration passed transactional simulated-authenticated-role checks: own submission and retry, cross-account read denial, author spoof rejection, ordinary owner admin promotion/update denial, admin read and response, tester response visibility, and anon RPC/read denial. Synthetic test reports and temporary admin grant were rolled back; baseline farm records were unchanged. Real browser/account end-to-end testing and verified permanent admin assignment remain necessary before beta release. Existing security advisor findings were unchanged; review them before launching. The TESTING frontend may be deployed for synthetic testing only.
+
+## Phase 52.2 · Lifetime memberships
+- Applied supabase/phase52-founding-memberships.sql only to TESTING on 2026-12-15.
+- Exactly ten preallocated slot numbers, 1–10. Existing engineering accounts and older invites are not counted. Slot allocation, secret-code hashing and reservation are server-side.
+- Operator issues an invitation for a known email through the private database function; the code is returned once and must be distributed privately. No real codes or email addresses have been issued or committed.
+- The code is checked and removed from signup metadata during server-side signup, while the original signup trigger creates the farm. A lifetime entitlement is granted only once the invited address is confirmed.
+- Entitlements have no expiration; clients cannot edit or self-grant them. Future billing and account recovery must explicitly honor them.
+- TESTING SQL transaction passed: invalid code denial, valid single-use reservation, existing farm bootstrap, email verification before granting, ordinary test signup unchanged, no 11th slot, no reuse of claimed slot, and entitlement RLS. Test rows and temporary slots rolled back. Confirmed 10 unissued/unreserved slots, zero real founding memberships. 
+- The TESTING signup field is optional for existing engineering invitations only. Require codes and restrict signup to founding slots in the eventual beta environment.
+- Actual email delivery, registration UI, admin management and cross-device sign-in must still be tested before release. No production or actual beta account has been created or modified.
