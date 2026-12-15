@@ -18,13 +18,13 @@
 ## Before enabling
 1. Verify TESTING project identity and export a backup. Do not apply this migration to LIVE.
 2. Inspect existing database objects and run the read-only phase52-preflight.sql.
-3. Review and apply supabase/phase52-feedback.sql in TESTING SQL Editor. The migration is deliberately not auto-applied. Have the administrator verify the exact TESTING auth user ID and add only that ID to fv_feedback_admins through SQL Editor, as documented at the bottom of the migration.
+3. The reviewed supabase/phase52-feedback.sql migration was applied via Supabase to TESTING on 2026-12-15. Have the administrator verify the exact TESTING auth user ID and add only that ID to fv_feedback_admins through SQL Editor, as documented at the bottom of the migration.
 4. Deploy the reviewed frontend to TESTING, verify no change to existing login/record workflows, and check service-worker updates on installed PWAs. Do not share a testing URL with founders for real farm data.
 5. Validate the following with two separate synthetic TESTING users, plus a verified platform admin:
    - Signed-out/anonymous users cannot read any reports or execute either RPC.
    - Tester A sends a report; Tester A reads it, Tester B cannot see it by listing or querying the exact UUID.
    - Tester B can send their own report and see their own history.
-   - A regular farm owner cannot write to fv_feedback, grant themselves admin, or call fv_update_feedback successfully.
+   - A regular farm owner may submit only their own valid report, but cannot change its status, grant themselves admin, spoof its author, or call fv_update_feedback successfully.
    - Platform admin receives both reports, sees the new count, filters by state, updates status and replies; tester sees only their own response.
    - User switches accounts while a request is pending; previous account's reports are not rendered.
    - A failed submission preserves text; retrying the unchanged report does not create duplicate rows.
@@ -43,4 +43,4 @@
 - Release invitation-only after end-to-end checks.
 
 ## Testing status
-JavaScript parsed successfully with Node. A browser-based test was prepared but not executed successfully in the current environment because the Chromium binary is unavailable. SQL and real account tests are pending.
+JavaScript parsed successfully with Node. A browser-based test was prepared but not executed successfully in the current environment because the Chromium binary is unavailable. The TESTING SQL migration passed transactional simulated-authenticated-role checks: own submission and retry, cross-account read denial, author spoof rejection, ordinary owner admin promotion/update denial, admin read and response, tester response visibility, and anon RPC/read denial. Synthetic test reports and temporary admin grant were rolled back; baseline farm records were unchanged. Real browser/account end-to-end testing and verified permanent admin assignment remain necessary before beta release. Existing security advisor findings were unchanged; review them before launching. The TESTING frontend may be deployed for synthetic testing only.
