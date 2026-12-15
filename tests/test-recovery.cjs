@@ -1,7 +1,7 @@
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const vm=require('node:vm');
-const source=fs.readFileSync(require('node:path').join(__dirname,'recovery.js'),'utf8');
+const source=fs.readFileSync(require('node:path').join(__dirname,'..','recovery.js'),'utf8');
 const key='fv-beta-recovery-v1', base='https://clicksons26.github.io/FlockVault-Testing/recover.html';
 const state=new Map([['fv-testing-family-session-v1','original farm token']]); const calls=[];
 function local(){return new Proxy({getItem:k=>state.get(k)??null,setItem:(k,v)=>state.set(k,String(v)),removeItem:k=>state.delete(k)},{ownKeys:()=>[...state.keys()],getOwnPropertyDescriptor:()=>({enumerable:true,configurable:true})})}
