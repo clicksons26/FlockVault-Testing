@@ -12,15 +12,15 @@ window.fvInitFoundingFlock = () => {
   const confirmation = document.documentElement.dataset.foundingConfirmation;
   const emailRedirectTo = 'https://clicksons26.github.io/FlockVault-Testing/?founding-flock=confirm';
 
-  // TESTING permits legacy engineering-only invitations with no founding code.
-  // A real founding invite MUST have its server-issued code; BETA will require it.
+  // Beta registrations require the private, single-use invitation code.
   const codeLabel = document.createElement('label');
-  codeLabel.textContent = 'Founding invitation code (if provided)';
+  codeLabel.textContent = 'Private invitation code';
   const codeInput = document.createElement('input');
   codeInput.name = 'founding_code';
   codeInput.type = 'password';
   codeInput.autocomplete = 'off';
   codeInput.maxLength = 64;
+  codeInput.required = true;
   codeInput.pattern = '[a-f0-9]{64}';
   codeInput.placeholder = 'Your private single-use code';
   codeLabel.append(codeInput);
