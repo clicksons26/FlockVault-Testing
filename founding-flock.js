@@ -12,6 +12,20 @@ window.fvInitFoundingFlock = () => {
   const confirmation = document.documentElement.dataset.foundingConfirmation;
   const emailRedirectTo = 'https://clicksons26.github.io/FlockVault-Testing/?founding-flock=confirm';
 
+  // TESTING permits legacy engineering-only invitations with no founding code.
+  // A real founding invite MUST have its server-issued code; BETA will require it.
+  const codeLabel = document.createElement('label');
+  codeLabel.textContent = 'Founding invitation code (if provided)';
+  const codeInput = document.createElement('input');
+  codeInput.name = 'founding_code';
+  codeInput.type = 'password';
+  codeInput.autocomplete = 'off';
+  codeInput.maxLength = 64;
+  codeInput.pattern = '[a-f0-9]{64}';
+  codeInput.placeholder = 'Your private single-use code';
+  codeLabel.append(codeInput);
+  fields.namedItem('password').closest('label').before(codeLabel);
+
   function showForm(confirming = false) {
     panel.classList.remove('hidden');
     element('fvAccountFormSlot').classList.add('hidden');
@@ -73,7 +87,7 @@ window.fvInitFoundingFlock = () => {
     message('fvFoundingStatus', '');
   };
   function clearPasswords() {
-    for (const name of ['password', 'confirmPassword']) {
+    for (const name of ['password', 'confirmPassword', 'founding_code']) {
       const field = fields.namedItem(name);
       field.value = '';
       field.setCustomValidity('');
@@ -95,7 +109,7 @@ window.fvInitFoundingFlock = () => {
   };
 
   signup.addEventListener('input', () => {
-    for (const name of ['display_name', 'farm_name', 'password', 'confirmPassword']) {
+    for (const name of ['display_name', 'farm_name', 'password', 'confirmPassword', 'founding_code']) {
       fields.namedItem(name).setCustomValidity('');
     }
   });
@@ -116,7 +130,8 @@ window.fvInitFoundingFlock = () => {
           emailRedirectTo,
           data: {
             display_name: fields.namedItem('display_name').value.trim(),
-            farm_name: fields.namedItem('farm_name').value.trim()
+            farm_name: fields.namedItem('farm_name').value.trim(),
+            ...(codeInput.value.trim() ? { founding_code: codeInput.value.trim() } : {})
           }
         }
       });
@@ -177,4 +192,32 @@ window.fvInitFoundingFlock = () => {
     }
   }
   return Boolean(confirmation);
+};
+
+window.fvInitFounderBadge = readAccount => {
+  const parent = document.querySelector('#fvAccountBar .fvAccountName');
+  if (!parent) return () => {};
+  const badge = document.createElement('small');
+  badge.style.cssText = 'display:none;font-size:11px;color:#deedca;margin-top:2px;font-weight:700';
+  badge.textContent = '🌿 Founding Flock · Lifetime free';
+  parent.append(badge);
+  let seq = 0;
+  let last = '';
+  function sync() {
+    const a = readAccount();
+    const eligible = a?.api?.supabaseUrl === 'https://tyvyujedkecxdqdbuoii.supabase.co' && a?.ctx?.farm_id && a?.me?.id;
+    const key = eligible ? a.me.id + ':' + a.ctx.farm_id : '';
+    if (key === last) return;
+    last = key;
+    const request=++seq;
+    badge.style.display = 'none';
+    if (!eligible) return;
+    a.api.from('fv_founder_entitlements').select('slot_no,lifetime_free').eq('user_id',a.me.id).maybeSingle().then(({data,error})=>{
+      const current=readAccount();
+      if (request!==seq || current?.me?.id!==a.me.id || current?.api!==a.api || error || data?.lifetime_free!==true) return;
+      badge.style.display='block';
+    }).catch(()=>{});
+  }
+  sync();
+  return sync;
 };
