@@ -37,3 +37,31 @@ assert.equal(shift('2026-02-30',1),'');
 assert.equal(JSON.stringify(rows),snapshot);
 assert.equal(calculate([],'2026-12-16').length,0);
 console.log('PASS: incubation corrections/results/archive, dates, chores/completions, practice exclusion, treatment reminders, feed thresholds, no mutation, empty data.');
+
+const more=[
+ {...r('group',{nursery_group:true,brooder_pen_id:'pen',hatch_date:'2026-11-01',hatched_count:10,name:'Chicks'}),record_type:'hatch'},
+ r('move',{brooder_group_event:true,group_id:'group',action:'transfer',count:3}),r('loss',{brooder_group_event:true,group_id:'group',action:'loss',count:2}),r('void',{brooder_group_event:true,action:'void',voids_event_id:'loss'}),
+ r('empty',{nursery_group:true,brooder_pen_id:'pen',hatch_date:'2026-11-01',hatched_count:2}),r('emptyMove',{brooder_group_event:true,group_id:'empty',action:'transfer',count:2}),
+ r('bad',{nursery_group:true,brooder_pen_id:'pen',hatch_date:'2026-11-01',hatched_count:10}),r('badMove',{brooder_group_event:true,group_id:'bad',action:'loss',count:-1}),
+ r('over',{nursery_group:true,brooder_pen_id:'pen',hatch_date:'2026-11-01',hatched_count:2}),r('overMove',{brooder_group_event:true,group_id:'over',action:'transfer',count:3}),
+ {...r('male',{name:'Roo'}),record_type:'bird'}, {...r('female',{name:'Hen'}),record_type:'bird'},
+ r('plan',{fv426_pair_plan:true,fv426_male:'male',fv426_female:'female',fv426_status:'Planned',fv426_date:'2026-12-19'}),
+ r('practicePlan',{fv426_pair_plan:true,fv426_status:'Planned',fv426_date:'2026-12-18',fv426_practice:true}),r('hold',{fv426_pair_plan:true,fv426_status:'On hold',fv426_date:'2026-12-18'}),
+ r('started',{fv426_pair_plan:true,fv426_status:'Planned',fv426_date:'2026-12-18'}),r('startedEvent',{fv427_plan_event:true,fv427_plan_id:'started',fv427_kind:'activated'}),
+ r('backup',{fv_chore_definition:true,title:'Backup: Export farm backup',frequency:'once',start_date:'2026-11-01'}),r('custom',{fv431_task:true,fv431_title:'Reminder: Order bedding',fv431_repeat:'once',fv431_start:'2026-12-20'}),
+ r('completed',{fv_chore_definition:true,title:'Brooder: Review',frequency:'once',start_date:'2026-12-16'}),r('completedLog',{fv_chore_completion:true,chore_id:'completed',completed_date:'2026-12-16'}),
+ r('weeklyBackup',{fv431_task:true,fv431_title:'Backup: Export',fv431_repeat:'weekly',fv431_start:'2026-12-16'}),r('weeklyBackupDone',{fv431_completion:true,fv431_task_id:'weeklyBackup',fv431_occurrence:'2026-12-16',fv431_done:true})
+];
+const before=JSON.stringify(more), newer=calculate(more,'2026-12-16',7,5,42);
+assert(newer.some(a=>a.id==='group:brooder-review'&&a.date==='2026-12-13'&&a.detail.startsWith('7 recorded')));
+assert(!newer.some(a=>/^(empty|bad|over):/.test(a.id)));
+assert(!calculate(more,'2026-12-16').some(a=>a.id==='group:brooder-review'));
+assert(newer.some(a=>a.id==='plan:breeding-review'&&a.title==='Roo × Hen'));
+assert(!newer.some(a=>/^(practicePlan|hold|started):/.test(a.id)));
+assert(newer.some(a=>a.id==='backup:2026-11-01'&&a.kind==='Backup reminder'));
+assert(newer.some(a=>a.id==='custom:2026-12-20'&&a.kind==='Custom reminder'));
+assert(!newer.some(a=>a.id==='completed:2026-12-16'||a.id==='weeklyBackup:2026-12-16'));
+assert(newer.some(a=>a.id==='weeklyBackup:2026-12-23'));
+assert.throws(()=>calculate(more,'2026-12-16',7,5,0));
+assert.equal(JSON.stringify(more),before);
+console.log('PASS: brooder remaining/voided/invalid ledgers, optional review age, breeding plans/practice/progress, custom and backup schedules, completion exclusion.');
