@@ -88,7 +88,7 @@ function boot(){
  const target=doc.getElementById('commandCenter');if(!target||doc.getElementById('fv526Assistant'))return;
  const section=doc.createElement('section');section.id='fv526Assistant';section.className='card';section.hidden=true;
  const node=(tag,value,parent=section)=>{const e=doc.createElement(tag);if(value!==undefined)e.textContent=value;parent.append(e);return e;};
- node('h3','🌿 Smart Farm Assistant');node('p','Upcoming and overdue reminders from saved farm records. Read-only; nothing is changed.');
+ node('h3','🌿 Smart Farm Assistant · Phase 52.7');node('p','Upcoming and overdue reminders from saved farm records. Read-only; nothing is changed.');
  const settings=node('div');settings.style.cssText='display:flex;flex-wrap:wrap;align-items:end;gap:10px';
  const l=node('label','Look ahead',settings),pick=node('select',undefined,l);for(const x of [3,7,14,30]){const o=node('option',x+' days',pick);o.value=x;}pick.value='7';
  const fl=node('label','Low feed per purchase (lb)',settings),limit=node('input',undefined,fl);limit.type='number';limit.min='0';limit.step='1';limit.value='5';
