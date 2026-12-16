@@ -1,4 +1,4 @@
-/* FlockVault Phase 52.7 — read-only farm assistant. Shared by Beta and LIVE. */
+/* FlockVault Phase 52.8 — farm assistant and explicit manager chore actions. Shared by Beta and LIVE. */
 (function(root){
 'use strict';
 const DAY=86400000;
@@ -81,43 +81,132 @@ function calculate(rows,today,horizon=7,threshold=5,reviewDays=null){
  }
  return out.sort((a,b)=>a.date.localeCompare(b.date)||a.kind.localeCompare(b.kind)||a.id.localeCompare(b.id));
 }
-if(typeof module==='object'&&module.exports)module.exports={calculate,shift,localDay};
+
+const viewAlerts=(alerts,view)=>alerts.filter(a=>view==='all'||(view==='today'&&a.days===0)||(view==='upcoming'&&a.days>0)||(view==='overdue'&&a.days<0));
+const prefs=x=>({horizon:[3,7,14,30].includes(Number(x?.horizon))?Number(x.horizon):7,threshold:ownNum(x?.threshold)&&Number(x.threshold)>=0&&Number(x.threshold)<=100000?Number(x.threshold):5,reviewDays:Number.isInteger(Number(x?.reviewDays))&&Number(x?.reviewDays)>=1&&Number(x?.reviewDays)<=365?Number(x.reviewDays):null,view:['all','today','upcoming','overdue'].includes(x?.view)?x.view:'all'});
+function reminderPayload(kind,title,area,date,frequency){
+ const prefix={custom:'Reminder',backup:'Backup',brooder:'Brooder',breeding:'Breeding',chore:''}[kind];
+ title=String(title||'').trim();area=String(area||'').trim();
+ if(prefix===undefined||!title||title.length>100||area.length>120||!iso(date)||!['once','daily','weekly'].includes(frequency))throw Error('Enter a valid reminder name, date and repeat.');
+ return {fv_chore_definition:true,title:(prefix?prefix+': ':'')+title,area,frequency,weekday:new Date(date+'T00:00:00Z').getUTCDay(),start_date:date,notes:''};
+}
+function dueOn(p,date){return good(p)&&p.fv_chore_definition===true&&iso(date)&&iso(p.start_date)&&date>=p.start_date&&(p.frequency==='daily'||(p.frequency==='once'&&date===p.start_date)||(p.frequency==='weekly'&&new Date(date+'T00:00:00Z').getUTCDay()===Number(p.weekday)));}
+
+function taskDueOn(p,date){
+ if(!good(p)||p.fv431_task!==true||!iso(date)||!iso(p.fv431_start)||date<p.fv431_start)return false;
+ const n=diff(date,p.fv431_start),freq=p.fv431_repeat,dt=new Date(date+'T00:00:00Z'),base=new Date(p.fv431_start+'T00:00:00Z');
+ return freq==='once'?n===0:freq==='daily'?true:freq==='weekly'?n%7===0:freq==='monthly'?dt.getUTCDate()===Math.min(base.getUTCDate(),new Date(Date.UTC(dt.getUTCFullYear(),dt.getUTCMonth()+1,0)).getUTCDate()):false;
+}
+const scope=b=>b?.ctx?.farm_id&&b?.me?.id?String(b.ctx.farm_id)+'|'+String(b.me.id):'';
+async function checkedContext(get,current){
+ const b=get();if(!current||scope(b)!==current||b.manager!==true)throw Error('Manager sign-in required.');
+ const auth=await b.api.auth.getUser();if(auth.error||auth.data?.user?.id!==b.me.id)throw Error('Session could not be verified.');
+ const ensure=()=>{const n=get();if(scope(n)!==current||n.manager!==true||n.api!==b.api)throw Error('Farm or permissions changed. Refresh before trying again.');};ensure();return {b,ensure};
+}
+async function saveReminder(get,current,p,id){
+ const {b,ensure}=await checkedContext(get,current);
+ const read=()=>b.api.from('farm_records').select('id,payload').eq('farm_id',b.ctx.farm_id).eq('record_type','hatch').eq('id',id).maybeSingle();
+ const prev=await read();ensure();if(prev.error)throw prev.error;
+ if(prev.data){if(JSON.stringify(prev.data.payload)!==JSON.stringify(p)&&!Object.keys(p).every(k=>prev.data.payload?.[k]===p[k]))throw Error('Reminder ID already used. Refresh before trying again.');return 'Reminder already saved.';}
+ const q=await b.api.from('farm_records').insert({id,farm_id:b.ctx.farm_id,record_type:'hatch',payload:p,created_by:b.me.id}).select('id').single();
+ ensure();if(q.error||q.data?.id!==id)throw q.error||Error('Save not confirmed. Refresh before retrying.');return 'Reminder saved.';
+}
+async function completeChore(get,current,id,date,uuidFor,today=localDay(),legacy=false){
+ if(!iso(date)||date>today)throw Error('Only today or overdue chores can be completed here.');
+ const {b,ensure}=await checkedContext(get,current);
+ const q=await b.api.from('farm_records').select('id,payload').eq('farm_id',b.ctx.farm_id).eq('record_type','hatch').eq('id',id).maybeSingle();ensure();if(q.error)throw q.error;
+ const p=q.data?.payload;if(!(legacy?taskDueOn(p,date):dueOn(p,date)))throw Error('Chore changed or no longer scheduled. Refresh reminders.');
+ const logs=await b.api.from('farm_records').select('id,payload').eq('farm_id',b.ctx.farm_id).eq('record_type','hatch').contains('payload',legacy?{fv431_completion:true,fv431_task_id:id,fv431_occurrence:date}:{fv_chore_completion:true,chore_id:id,completed_date:date}).limit(1000);
+ ensure();if(logs.error)throw logs.error;if((logs.data||[]).length>=1000)throw Error('Completion history limit reached.');
+ const active=(logs.data||[]).filter(r=>good(r.payload));
+ if(!legacy&&active.length)return 'Already completed.';
+ if(legacy&&active.length>1)throw Error('Multiple completion entries found. Open the task manager to review.');
+ if(legacy&&active.length===1){
+  const old=active[0];if(old.payload.fv431_done)return 'Already completed.';
+  const update=await b.api.from('farm_records').update({payload:{...old.payload,fv431_done:true}}).eq('farm_id',b.ctx.farm_id).eq('record_type','hatch').eq('id',old.id).eq('payload',JSON.stringify(old.payload)).select('id').maybeSingle();ensure();
+  if(update.error||update.data?.id!==old.id)throw update.error||Error('Completion changed. Refresh before retrying.');return 'Chore completed.';
+ }
+ // Stable ID for simultaneous dashboard completion attempts from the same ledger state.
+ const newId=await uuidFor([b.ctx.farm_id,id,date,...(logs.data||[]).map(r=>r.id).sort()].join('|'));ensure();
+ const payload=legacy?{fv431_completion:true,fv431_task_id:id,fv431_occurrence:date,fv431_done:true,fv431_practice:false}:{fv_chore_completion:true,chore_id:id,chore_title:p.title,area:p.area||'',completed_date:date,completed_at:new Date().toISOString()};
+ const w=await b.api.from('farm_records').insert({id:newId,farm_id:b.ctx.farm_id,record_type:'hatch',payload,created_by:b.me.id}).select('id').single();ensure();
+ if(w.error?.code==='23505')throw Error('Completion may already be saved. Refresh before retrying.');
+ if(w.error||w.data?.id!==newId)throw w.error||Error('Completion not confirmed. Refresh before retrying.');return 'Chore completed.';
+}
+if(typeof module==='object'&&module.exports)module.exports={calculate,shift,localDay,viewAlerts,prefs,reminderPayload,dueOn,taskDueOn,saveReminder,completeChore};
 if(!root.document)return;
 const doc=root.document;
 function boot(){
  const target=doc.getElementById('commandCenter');if(!target||doc.getElementById('fv526Assistant'))return;
  const section=doc.createElement('section');section.id='fv526Assistant';section.className='card';section.hidden=true;
  const node=(tag,value,parent=section)=>{const e=doc.createElement(tag);if(value!==undefined)e.textContent=value;parent.append(e);return e;};
- node('h3','🌿 Smart Farm Assistant · Phase 52.7');node('p','Upcoming and overdue reminders from saved farm records. Read-only; nothing is changed.');
- const settings=node('div');settings.style.cssText='display:flex;flex-wrap:wrap;align-items:end;gap:10px';
- const l=node('label','Look ahead',settings),pick=node('select',undefined,l);for(const x of [3,7,14,30]){const o=node('option',x+' days',pick);o.value=x;}pick.value='7';
- const fl=node('label','Low feed per purchase (lb)',settings),limit=node('input',undefined,fl);limit.type='number';limit.min='0';limit.step='1';limit.value='5';
- const gl=node('label','Brooder review age (days; optional)',settings),age=node('input',undefined,gl);age.type='number';age.min='1';age.max='365';age.step='1';age.placeholder='Your review age';age.value='';
- const button=node('button','Refresh reminders',settings);button.type='button';
- const status=node('p','');status.setAttribute('role','status');const list=node('div');list.style.cssText='max-height:480px;overflow:auto;display:grid;gap:8px';
- const guide=node('p','To set your own dates, open Chores → Daily chores and save a chore named Backup: Export farm backup, Brooder: Check chicks, Breeding: Review pairing, or Reminder: Your task. Choose the date/repeat and mark it complete in Chores. Backup reminders do not verify that a backup was made.');
- guide.className='muted';
- const notice=node('p','Recurring chore overdue window: 14 days. Named one-time reminders remain until completed. Brooder review age applies only to hatch groups and resets when you leave your account or reload. Feed ledger is not physical stock. No background/push notifications.');notice.className='muted';
+ const btn=(label,parent,fn)=>{const e=node('button',label,parent);e.type='button';e.addEventListener('click',fn);return e;};
+ const grid=parent=>{const e=node('div',undefined,parent);e.style.cssText='display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%, 170px),1fr));gap:10px;align-items:end';return e;};
+ const field=(label,tag,parent)=>{const l=node('label',label,parent),e=node(tag,undefined,l);e.style.cssText='display:block;width:100%;min-width:0;margin-top:5px';return e;};
+ const options=(sel,items)=>{for(const [v,label] of items){const o=node('option',label,sel);o.value=String(v);}};
+ node('h3','🌿 Smart Farm Assistant · Phase 52.8');
+ node('p','See due reminders and manage your scheduled chores.');
+ const settings=grid(section),pick=field('Look ahead','select',settings);options(pick,[3,7,14,30].map(x=>[x,x+' days']));
+ const limit=field('Low feed per purchase (lb)','input',settings);limit.type='number';limit.min='0';limit.step='1';
+ const age=field('Brooder review age (days; optional)','input',settings);age.type='number';age.min='1';age.max='365';age.placeholder='Your review age';
+ const button=btn('Refresh reminders',settings,()=>refresh());
+ const addBox=node('details');node('summary','➕ Create reminder',addBox);const form=grid(addBox);
+ const category=field('Type','select',form);options(category,[['custom','Custom reminder'],['backup','Backup'],['brooder','Brooder review'],['breeding','Breeding review'],['chore','Chore']]);
+ const title=field('Reminder name','input',form);title.maxLength=100;title.placeholder='e.g. Export farm backup';
+ const date=field('Due date','input',form);date.type='date';
+ const repeat=field('Repeat','select',form);options(repeat,[['once','One-time'],['daily','Daily'],['weekly','Weekly']]);
+ const area=field('Pen or area (optional)','input',form);area.maxLength=120;
+ const save=btn('Save reminder',form,()=>create());
+ const actionStatus=node('p','');actionStatus.setAttribute('role','status');
+ const tabs=node('div');tabs.style.cssText='display:flex;flex-wrap:wrap;gap:6px;margin:12px 0';tabs.setAttribute('role','group');tabs.setAttribute('aria-label','Reminder filters');
+ const tabButtons={};for(const [k,label] of [['all','All'],['today','Today'],['upcoming','Upcoming'],['overdue','Overdue']])tabButtons[k]=btn(label,tabs,()=>{view=k;savePrefs();draw();});
+ const status=node('p','');status.setAttribute('role','status');
+ const list=node('div');list.style.cssText='max-height:520px;overflow:auto;display:grid;gap:8px';
+ const notice=node('p','Preferences are saved on this device per farm and account. Recurring chores show the past 14 days. Brooder review is for hatch groups only. Backup reminders do not verify backups. No background notifications.');notice.className='muted';
  const anchor=target.querySelector('h2');if(anchor)anchor.after(section);else target.prepend(section);
- let identity='',token=0,rows=null,loadedAt=0,wasVisible=false;
+ let identity='',token=0,rows=null,loadedAt=0,wasVisible=false,view='all',busy=false,mutation=0,pendingCreate=null;
  function bridge(){const b=root.__fvBreedingResultsBridge?.();return b?.api&&b?.ctx?.farm_id&&b?.me?.id?b:null;}
- function key(b){return b?String(b.ctx.farm_id)+'|'+String(b.me.id):'';}
- function clear(msg){token++;rows=null;loadedAt=0;list.replaceChildren();status.textContent=msg;button.disabled=false;}
- function draw(){if(key(bridge())!==identity){clear('Farm changed. Refresh reminders.');return;}if(!rows)return;list.replaceChildren();let alerts;
+ const prefKey=()=> 'flockvault.528.'+String(root.location?.pathname||'')+'.'+identity;
+ function loadPrefs(){let p;try{p=JSON.parse(root.localStorage.getItem(prefKey()));}catch{}p=prefs(p);pick.value=String(p.horizon);limit.value=String(p.threshold);age.value=p.reviewDays===null?'':String(p.reviewDays);view=p.view;}
+ function savePrefs(){if(!identity||scope(bridge())!==identity)return;try{root.localStorage.setItem(prefKey(),JSON.stringify(prefs({horizon:pick.value,threshold:limit.value,reviewDays:age.value,view})));}catch{}}
+ function resetForm(){title.value='';area.value='';date.value=localDay();category.value='custom';repeat.value='once';pendingCreate=null;}
+ function clear(msg){token++;rows=null;loadedAt=0;list.replaceChildren();status.textContent=msg;for(const [k,e] of Object.entries(tabButtons)){e.textContent=k[0].toUpperCase()+k.slice(1);e.setAttribute('aria-pressed',String(k===view));e.className=k===view?'':'secondary';}button.disabled=busy;}
+ function navigate(panel){if(scope(bridge())!==identity)return;if(typeof root.fv46Navigate==='function'&&doc.getElementById(panel))root.fv46Navigate(panel);else{const n=doc.querySelector('[data-fvjump="'+panel+'"]');if(n)n.click();else actionStatus.textContent='Open this section from the farm menu.';}}
+ function related(a){if(['Lockdown','Expected hatch'].includes(a.kind))return ['fv461Panel','Incubators'];if(a.kind==='Brooder review')return ['groupBrooderPanel','Group graduation'];if(a.kind==='Breeding review')return ['fvBreedingPanel','Breeding plans'];if(a.kind==='Backup reminder')return ['fvBackupPanel','Backup'];if(a.kind==='Maintenance')return ['fvMaintenancePanel','Maintenance'];if(a.kind.startsWith('Feed'))return ['fvInventoryPanel','Supplies & feed'];return null;}
+ function choreFor(a){return rows?.find(r=>r.record_type==='hatch'&&(r.payload?.fv_chore_definition===true||r.payload?.fv431_task===true)&&r.id+':'+a.date===a.id);}
+ function draw(){if(scope(bridge())!==identity){clear('Farm changed. Refresh reminders.');return;}if(!rows)return;list.replaceChildren();let alerts;
   try{if(limit.value.trim()==='')throw Error('Enter a feed threshold.');alerts=calculate(rows,localDay(),Number(pick.value),Number(limit.value),age.value.trim()===''?null:Number(age.value));}catch(e){status.textContent=e.message;return;}
-  const overdue=alerts.filter(a=>a.days<0).length,today=alerts.filter(a=>a.days===0).length;
-  status.textContent=alerts.length+' reminders · '+overdue+' overdue · '+today+' today · refreshed '+new Date(loadedAt).toLocaleTimeString();
-  if(!alerts.length)node('p','No matching reminders in this period.',list);
-  for(const a of alerts.slice(0,120)){const card=node('div',undefined,list);card.className='card';card.style.cssText='margin:0;border-left:4px solid '+(a.days<0?'#a94b3d':a.days===0?'#b88831':'#46714d');node('strong',a.kind+' · '+a.title,card);node('p',a.date+' · '+(a.days<0?Math.abs(a.days)+' day(s) overdue':a.days===0?'Today':'In '+a.days+' day(s)')+' · '+a.detail,card);}
-  if(alerts.length>120)node('p','Showing first 120 reminders. Shorten look-ahead to narrow the list.',list);
+  for(const [k,e] of Object.entries(tabButtons)){e.textContent=k[0].toUpperCase()+k.slice(1)+' ('+viewAlerts(alerts,k).length+')';e.setAttribute('aria-pressed',String(k===view));e.className=k===view?'':'secondary';}
+  const shown=viewAlerts(alerts,view);status.textContent=shown.length+' of '+alerts.length+' reminders · refreshed '+new Date(loadedAt).toLocaleTimeString();
+  if(!shown.length)node('p','No reminders in this view.',list);
+  for(const a of shown.slice(0,120)){const card=node('div',undefined,list);card.className='card';card.style.cssText='margin:0;min-width:0;overflow-wrap:anywhere;border-left:4px solid '+(a.days<0?'#a94b3d':a.days===0?'#b88831':'#46714d');node('strong',a.kind+' · '+a.title,card);node('p',a.date+' · '+(a.days<0?Math.abs(a.days)+' day(s) overdue':a.days===0?'Today':'In '+a.days+' day(s)')+' · '+a.detail,card);
+   const links=node('div',undefined,card);links.style.cssText='display:flex;flex-wrap:wrap;gap:6px';
+   const chore=choreFor(a),rel=related(a);if(chore&&a.days<=0&&bridge()?.manager===true){const e=btn('✓ Complete',links,()=>finish(chore,a));e.disabled=busy;}
+   if(chore){const legacy=chore.payload.fv431_task===true;btn(legacy?'Open task manager':'Open chores',links,()=>{navigate(legacy?'fvCommandPanel':'fvChoresPanel');if(legacy)doc.getElementById('fv431Panel')?.scrollIntoView?.({block:'start'});});}
+   if(rel)btn('Open '+rel[1],links,()=>navigate(rel[0]));
+  }
+  if(shown.length>120)node('p','Showing first 120 reminders. Shorten look-ahead to narrow the list.',list);
  }
- async function refresh(){const b=bridge(),id=key(b);if(!id||id!==identity)return;clear('Loading saved reminders…');const t=token;button.disabled=true;
+ async function refresh(){const b=bridge(),id=scope(b);if(!id||id!==identity||busy)return;clear('Loading saved reminders…');const t=token;button.disabled=true;
   try{const auth=await b.api.auth.getUser();if(auth.error||auth.data?.user?.id!==b.me.id)throw Error('Session could not be verified. Sign in again.');
-   const loaded=[];for(let offset=0;offset<20000;offset+=500){if(t!==token||key(bridge())!==id)return;const q=await b.api.from('farm_records').select('id,record_type,payload,created_at').eq('farm_id',b.ctx.farm_id).in('record_type',['hatch','health','chore','feed','bird']).order('id').range(offset,offset+499);if(q.error)throw q.error;loaded.push(...(q.data||[]));if((q.data||[]).length<500)break;if(offset===19500)throw Error('Reminder scan limit reached.');}
-   if(t!==token||key(bridge())!==id)return;rows=loaded;loadedAt=Date.now();draw();
-  }catch(e){if(t===token){rows=null;list.replaceChildren();status.textContent='Unable to load reminders: '+String(e?.message||e);}}finally{if(t===token)button.disabled=false;}}
- button.addEventListener('click',refresh);pick.addEventListener('change',draw);limit.addEventListener('change',draw);age.addEventListener('change',draw);
- function sync(){const b=bridge(),id=key(b);if(id!==identity){identity=id;age.value='';clear(id?'Refresh reminders to load your farm.':'');wasVisible=false;}section.hidden=!id;const visible=!!id&&target.getClientRects().length>0;if(visible&&!wasVisible&&!button.disabled){refresh();}wasVisible=visible;}
+   const loaded=[];for(let offset=0;offset<20000;offset+=500){if(t!==token||scope(bridge())!==id)return;const q=await b.api.from('farm_records').select('id,record_type,payload,created_at').eq('farm_id',b.ctx.farm_id).in('record_type',['hatch','health','chore','feed','bird']).order('id').range(offset,offset+499);if(q.error)throw q.error;loaded.push(...(q.data||[]));if((q.data||[]).length<500)break;if(offset===19500)throw Error('Reminder scan limit reached.');}
+   if(t!==token||scope(bridge())!==id)return;rows=loaded;loadedAt=Date.now();draw();
+  }catch(e){if(t===token&&scope(bridge())===id){rows=null;list.replaceChildren();status.textContent='Unable to load reminders: '+String(e?.message||e);}}finally{if(t===token)button.disabled=busy;}}
+ function controls(){save.disabled=busy;button.disabled=busy;for(const e of [title,area,date,category,repeat])e.disabled=busy;draw();}
+ async function mutate(action,success){if(busy||!identity||scope(bridge())!==identity||bridge()?.manager!==true)return;const id=identity,t=++mutation;busy=true;actionStatus.textContent='Saving…';controls();
+  try{const message=await action(id);if(t!==mutation||scope(bridge())!==id)return;success();actionStatus.textContent=message;}
+  catch(e){if(t===mutation&&scope(bridge())===id)actionStatus.textContent='Not confirmed: '+String(e?.message||e);}
+  finally{if(t===mutation&&scope(bridge())===id){busy=false;controls();await refresh();}}
+ }
+ function create(){let p;try{p=reminderPayload(category.value,title.value,area.value,date.value,repeat.value);const signature=JSON.stringify(p);if(!pendingCreate||pendingCreate.signature!==signature)pendingCreate={signature,id:root.crypto.randomUUID()};}catch(e){actionStatus.textContent=e.message;return;}const id=pendingCreate.id;mutate(key=>saveReminder(bridge,key,p,id),()=>{resetForm();addBox.open=false;});}
+ async function uuidFor(input){const b=new Uint8Array(await root.crypto.subtle.digest('SHA-256',new TextEncoder().encode(input)));b[6]=(b[6]&15)|128;b[8]=(b[8]&63)|128;const h=Array.from(b.slice(0,16),x=>x.toString(16).padStart(2,'0')).join('');return h.slice(0,8)+'-'+h.slice(8,12)+'-'+h.slice(12,16)+'-'+h.slice(16,20)+'-'+h.slice(20);}
+ function finish(chore,a){if(busy||!root.confirm('Mark '+a.title+' complete for '+a.date+'?'))return;mutate(key=>completeChore(bridge,key,chore.id,a.date,uuidFor,localDay(),chore.payload.fv431_task===true),()=>{});}
+ for(const e of [pick,limit,age])e.addEventListener('change',()=>{savePrefs();draw();});
+ let lastManager=null;
+ function sync(){const b=bridge(),id=scope(b),manager=b?.manager===true;if(id!==identity){identity=id;mutation++;busy=false;resetForm();loadPrefs();actionStatus.textContent='';clear(id?'Refresh reminders to load your farm.':'');wasVisible=false;controls();}
+  if(manager!==lastManager){lastManager=manager;addBox.hidden=!manager;draw();}
+  section.hidden=!id;const visible=!!id&&target.getClientRects().length>0;if(visible&&!wasVisible&&!button.disabled)refresh();wasVisible=visible;
+ }
  root.setInterval(sync,600);sync();
 }
 if(doc.readyState==='loading')doc.addEventListener('DOMContentLoaded',boot,{once:true});else boot();
