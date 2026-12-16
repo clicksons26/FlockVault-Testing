@@ -1,7 +1,19 @@
 /* FlockVault offline app-shell cache v1. This does NOT queue or sync farm records. */
-const CACHE = 'fv-testing-shell-v1-529-smart-assistant';
+const CACHE = 'fv-testing-shell-v1-530-smart-assistant';
 const CORE = ['./','./index.html','./founding-flock.js','./feedback-center.js','./smart-farm-assistant.js','./manifest.webmanifest','./icons/flockvault-192.png','./icons/flockvault-512.png','./assets/founding-tribute.png','./assets/founding-roosters.png','./assets/colt-ford-dashboard.png'];
 const SUPABASE_CDN = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js';
 self.addEventListener('install',event=>event.waitUntil((async()=>{const cache=await caches.open(CACHE);await cache.addAll(CORE);try{await cache.add(new Request(SUPABASE_CDN,{mode:'cors'}));}catch(e){console.warn('Optional CDN caching failed',e);}await self.skipWaiting();})()));
 self.addEventListener('activate',event=>event.waitUntil((async()=>{const keys=await caches.keys();await Promise.all(keys.filter(k=>k.startsWith('fv-testing-shell-')&&k!==CACHE).map(k=>caches.delete(k)));await self.clients.claim();})()));
 self.addEventListener('fetch',event=>{const req=event.request;if(req.method!=='GET')return;const url=new URL(req.url);if(url.origin===self.location.origin){if(url.pathname.endsWith('/recover.html')||url.pathname.endsWith('/recovery.js'))return;if(url.pathname.endsWith('/smart-farm-assistant.js')){event.respondWith((async()=>{const cache=await caches.open(CACHE);try{const res=await fetch(req,{cache:'no-cache'});if(res.ok){try{await cache.put('./smart-farm-assistant.js',res.clone());}catch(e){console.warn('Assistant cache write failed',e);}return res;}return (await cache.match('./smart-farm-assistant.js'))||res;}catch(e){const hit=await cache.match('./smart-farm-assistant.js');if(hit)return hit;throw e;}})());return;}if(req.mode==='navigate'){if(url.searchParams.get('founding-flock')==='confirm')return;event.respondWith(fetch(req).then(res=>{if(res.ok){const clone=res.clone();caches.open(CACHE).then(c=>c.put('./index.html',clone));}return res;}).catch(()=>caches.open(CACHE).then(c=>c.match('./index.html'))));return;}event.respondWith(caches.open(CACHE).then(c=>c.match(req)).then(hit=>hit||fetch(req).then(res=>{if(res.ok){const clone=res.clone();caches.open(CACHE).then(c=>c.put(req,clone));}return res;})));return;}if(url.href===SUPABASE_CDN){event.respondWith(caches.open(CACHE).then(c=>c.match(req)).then(hit=>hit||fetch(req).then(res=>{if(res.ok){const clone=res.clone();caches.open(CACHE).then(c=>c.put(req,clone));}return res;})));}});
+
+/* Phase 53.0: test notification clicks only; no push subscription or scheduling. */
+self.addEventListener('notificationclick',event=>{
+ if(event.notification.tag!=='flockvault-530-test'||event.notification.data?.fv530Test!==true)return;
+ event.notification.close();
+ event.waitUntil((async()=>{
+  const scope=new URL(self.registration.scope);
+  const windows=await self.clients.matchAll({type:'window',includeUncontrolled:false});
+  for(const client of windows){const u=new URL(client.url);if(u.origin===scope.origin&&u.pathname.startsWith(scope.pathname)&&typeof client.focus==='function'){try{await client.focus();return;}catch(e){/* Try next scoped client. */}}}
+  if(typeof self.clients.openWindow==='function')await self.clients.openWindow(scope.href);
+ })());
+});
