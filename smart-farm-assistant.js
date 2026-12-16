@@ -1,4 +1,4 @@
-/* FlockVault Phase 52.9 — farm assistant and explicit manager chore actions. Shared by Beta and LIVE. */
+/* FlockVault Phase 53.0 — farm assistant and explicit manager chore actions. Shared by Beta and LIVE. */
 (function(root){
 'use strict';
 const DAY=86400000;
@@ -123,6 +123,30 @@ function checklistData(rows,today){
  }
  return {items,total:items.length,completed:items.filter(x=>x.done).length,history};
 }
+function notificationCapability(env){
+ if(env.isSecureContext!==true)return 'unavailable';
+ if(!env.Notification||typeof env.Notification.requestPermission!=='function'||typeof env.navigator?.serviceWorker?.getRegistration!=='function')return 'unavailable';
+ return ['default','granted','denied'].includes(env.Notification.permission)?env.Notification.permission:'unavailable';
+}
+function requestDevicePermission(env){
+ const state=notificationCapability(env);
+ if(state==='unavailable')return Promise.reject(Error('Notifications are unavailable on this device or browser.'));
+ if(state!=='default')return Promise.resolve(state);
+ // Call immediately from the user's button click, never from a load or timer.
+ return env.Notification.requestPermission();
+}
+async function showTestNotification(env,stillCurrent){
+ if(!stillCurrent())throw Error('Sign in to your farm first.');
+ if(notificationCapability(env)!=='granted')throw Error('Enable device notifications first.');
+ const expected=new URL('./',env.location.href).href;
+ const reg=await env.navigator.serviceWorker.getRegistration(expected);
+ if(!stillCurrent())throw Error('Account changed. No notification sent.');
+ if(!reg?.active||reg.scope!==expected||typeof reg.showNotification!=='function')throw Error('App notification service is not ready. Reload FlockVault and try again.');
+ if(notificationCapability(env)!=='granted')throw Error('Notification permission changed.');
+ const environment=new URL(expected).pathname.toLowerCase().includes('flockvault-testing')?'BETA':'LIVE';
+ await reg.showNotification('FlockVault '+environment+' · Test notification',{body:'Notification test. No farm data was included.',tag:'flockvault-530-test',icon:new URL('icons/flockvault-192.png',expected).href,data:{fv530Test:true}});
+ return 'Test sent to your device. Check its notification tray.';
+}
 const scope=b=>b?.ctx?.farm_id&&b?.me?.id?String(b.ctx.farm_id)+'|'+String(b.me.id):'';
 async function checkedContext(get,current){
  const b=get();if(!current||scope(b)!==current||b.manager!==true)throw Error('Manager sign-in required.');
@@ -169,7 +193,7 @@ async function completeChore(get,current,id,date,uuidFor,today=localDay(),legacy
  if(w.error?.code==='23505')throw Error('Completion may already be saved. Refresh before retrying.');
  if(w.error||w.data?.id!==newId)throw w.error||Error('Completion not confirmed. Refresh before retrying.');return 'Chore completed.';
 }
-if(typeof module==='object'&&module.exports)module.exports={calculate,shift,localDay,viewAlerts,prefs,reminderPayload,dueOn,taskDueOn,saveReminder,completeChore,checklistData,assignRoutine};
+if(typeof module==='object'&&module.exports)module.exports={calculate,shift,localDay,viewAlerts,prefs,reminderPayload,dueOn,taskDueOn,saveReminder,completeChore,checklistData,assignRoutine,notificationCapability,requestDevicePermission,showTestNotification};
 if(!root.document)return;
 const doc=root.document;
 function boot(){
@@ -180,7 +204,7 @@ function boot(){
  const grid=parent=>{const e=node('div',undefined,parent);e.style.cssText='display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%, 170px),1fr));gap:10px;align-items:end';return e;};
  const field=(label,tag,parent)=>{const l=node('label',label,parent),e=node(tag,undefined,l);e.style.cssText='display:block;width:100%;min-width:0;margin-top:5px';return e;};
  const options=(sel,items)=>{for(const [v,label] of items){const o=node('option',label,sel);o.value=String(v);}};
- node('h3','🌿 Smart Farm Assistant · Phase 52.9');
+ node('h3','🌿 Smart Farm Assistant · Phase 53.0');
  node('p','See due reminders and manage your scheduled chores.');
  const settings=grid(section),pick=field('Look ahead','select',settings);options(pick,[3,7,14,30].map(x=>[x,x+' days']));
  const limit=field('Low feed per purchase (lb)','input',settings);limit.type='number';limit.min='0';limit.step='1';
@@ -195,6 +219,13 @@ function boot(){
  const routine=field('Routine','select',form);options(routine,[['anytime','Anytime'],['morning','Morning'],['evening','Evening']]);
  const save=btn('Save reminder',form,()=>create());
  const actionStatus=node('p','');actionStatus.setAttribute('role','status');
+ const notifyBox=node('details');node('summary','🔔 Device notifications · Test',notifyBox);
+ const notifyState=node('p','Checking notification support…',notifyBox);notifyState.setAttribute('role','status');
+ const notifyActions=node('div',undefined,notifyBox);notifyActions.style.cssText='display:flex;flex-wrap:wrap;gap:8px';
+ const allowNotify=btn('Enable notifications',notifyActions,()=>enableNotifications());
+ const sendNotify=btn('Send test notification',notifyActions,()=>testNotification());
+ const notifyMessage=node('p','',notifyBox);notifyMessage.setAttribute('role','status');
+ node('p','This is a device test only. Nothing will be sent automatically or while FlockVault is closed. Permission is controlled by your browser; LIVE and BETA may share permission on the same website origin. Test notifications contain no farm details. On iPhone or iPad, open the Home Screen web app if browser notifications are unavailable.',notifyBox).className='muted';
  const dailyBox=node('details');dailyBox.open=true;dailyBox.className='card';node('summary','📋 Daily Farm Checklist',dailyBox);
  const dailyStatus=node('p','Loading checklist…',dailyBox);dailyStatus.setAttribute('role','status');
  const progress=node('progress',undefined,dailyBox);progress.max=1;progress.value=0;progress.style.cssText='width:100%;height:18px';progress.setAttribute('aria-label','Today chore completion');
@@ -207,10 +238,32 @@ function boot(){
  const tabButtons={};for(const [k,label] of [['all','All'],['today','Today'],['upcoming','Upcoming'],['overdue','Overdue']])tabButtons[k]=btn(label,tabs,()=>{view=k;savePrefs();draw();});
  const status=node('p','');status.setAttribute('role','status');
  const list=node('div');list.style.cssText='max-height:520px;overflow:auto;display:grid;gap:8px';
- const notice=node('p','Preferences are saved on this device per farm and account. Recurring chores show the past 14 days. Brooder review is for hatch groups only. Backup reminders do not verify backups. No background notifications.');notice.className='muted';
+ const notice=node('p','Preferences are saved on this device per farm and account. Recurring chores show the past 14 days. Brooder review is for hatch groups only. Backup reminders do not verify backups. No automatic or background notifications in this release.');notice.className='muted';
  const anchor=target.querySelector('h2');if(anchor)anchor.after(section);else target.prepend(section);
- let identity='',token=0,rows=null,loadedAt=0,wasVisible=false,view='all',busy=false,mutation=0,pendingCreate=null;
+ let identity='',token=0,rows=null,loadedAt=0,wasVisible=false,view='all',busy=false,mutation=0,pendingCreate=null,notifyToken=0,notifyBusy=false,previousPermission='';
  function bridge(){const b=root.__fvBreedingResultsBridge?.();return b?.api&&b?.ctx?.farm_id&&b?.me?.id?b:null;}
+ function drawNotificationState(){
+  const p=notificationCapability(root);previousPermission=p;
+  const labels={default:'Permission: Not enabled',granted:'Permission: Allowed on this device',denied:'Permission: Blocked. Change it in browser or device notification settings.',unavailable:'Notifications unavailable on this browser/device.'};
+  notifyState.textContent=labels[p];
+  allowNotify.disabled=notifyBusy||p!=='default'||!identity;
+  sendNotify.disabled=notifyBusy||p!=='granted'||!identity;
+ }
+ function notifyCurrent(id,t){return t===notifyToken&&!!id&&id===identity&&scope(bridge())===id;}
+ async function enableNotifications(){
+  const id=identity;if(notifyBusy||!id||scope(bridge())!==id)return;
+  const t=++notifyToken;notifyBusy=true;notifyMessage.textContent='Waiting for device permission…';drawNotificationState();
+  try{const result=await requestDevicePermission(root);if(notifyCurrent(id,t))notifyMessage.textContent=result==='granted'?'Permission granted. Select Send test notification.':result==='denied'?'Permission was blocked. No notifications will be sent.':'Permission was not granted.';}
+  catch(e){if(notifyCurrent(id,t))notifyMessage.textContent=String(e?.message||e);}
+  finally{if(notifyCurrent(id,t)){notifyBusy=false;drawNotificationState();}}
+ }
+ async function testNotification(){
+  const id=identity;if(notifyBusy||!id||scope(bridge())!==id)return;
+  const t=++notifyToken;notifyBusy=true;notifyMessage.textContent='Sending test…';drawNotificationState();
+  try{const result=await showTestNotification(root,()=>notifyCurrent(id,t));if(notifyCurrent(id,t))notifyMessage.textContent=result;}
+  catch(e){if(notifyCurrent(id,t))notifyMessage.textContent='Test not confirmed: '+String(e?.message||e);}
+  finally{if(notifyCurrent(id,t)){notifyBusy=false;drawNotificationState();}}
+ }
  const prefKey=()=> 'flockvault.528.'+String(root.location?.pathname||'')+'.'+identity;
  function loadPrefs(){let p;try{p=JSON.parse(root.localStorage.getItem(prefKey()));}catch{}p=prefs(p);pick.value=String(p.horizon);limit.value=String(p.threshold);age.value=p.reviewDays===null?'':String(p.reviewDays);view=p.view;}
  function savePrefs(){if(!identity||scope(bridge())!==identity)return;try{root.localStorage.setItem(prefKey(),JSON.stringify(prefs({horizon:pick.value,threshold:limit.value,reviewDays:age.value,view})));}catch{}}
@@ -267,9 +320,9 @@ function boot(){
  function finish(chore,a){if(busy||!root.confirm('Mark '+a.title+' complete for '+a.date+'?'))return;mutate(key=>completeChore(bridge,key,chore.id,a.date,uuidFor,localDay(),chore.payload.fv431_task===true),()=>{});}
  for(const e of [pick,limit,age])e.addEventListener('change',()=>{savePrefs();draw();});
  let lastManager=null;
- function sync(){const b=bridge(),id=scope(b),manager=b?.manager===true;if(id!==identity){identity=id;mutation++;busy=false;resetForm();routineFilter.value='all';completedToggle.checked=false;historyBox.open=false;loadPrefs();actionStatus.textContent='';clear(id?'Refresh reminders to load your farm.':'');wasVisible=false;controls();}
+ function sync(){const b=bridge(),id=scope(b),manager=b?.manager===true;if(id!==identity){identity=id;mutation++;notifyToken++;notifyBusy=false;notifyMessage.textContent='';drawNotificationState();busy=false;resetForm();routineFilter.value='all';completedToggle.checked=false;historyBox.open=false;loadPrefs();actionStatus.textContent='';clear(id?'Refresh reminders to load your farm.':'');wasVisible=false;controls();}
   if(manager!==lastManager){lastManager=manager;addBox.hidden=!manager;draw();}
-  section.hidden=!id;const visible=!!id&&target.getClientRects().length>0;if(visible&&!wasVisible&&!button.disabled)refresh();wasVisible=visible;
+  if(notificationCapability(root)!==previousPermission)drawNotificationState();section.hidden=!id;const visible=!!id&&target.getClientRects().length>0;if(visible&&!wasVisible&&!button.disabled)refresh();wasVisible=visible;
  }
  root.setInterval(sync,600);sync();
 }
