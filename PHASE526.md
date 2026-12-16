@@ -1,0 +1,4 @@
+# Phase 52.6 Smart Farm Assistant
+Read-only reminder center using authenticated scoped farm records. Includes incubation due dates and lockdown (corrections, archive, completed results), scheduled chores, saved treatment reminders, maintenance due dates and feed purchase thresholds. No schema changes and no background notifications. Chore overdue window is 14 days. Default low-feed purchase threshold is 5 lb and can be changed for the session. No inferred graduation or breeding dates; add those only after validating explicit scheduling data. Beta account recovery and Founding Flock are preserved.
+
+Test: `node --check smart-farm-assistant.js && node tests/test-smart-farm-assistant.cjs`. Manual: sign in, open dashboard, verify dates, refresh, complete existing chore in its original screen, refresh reminders, switch farm/log out, verify no stale alerts. Test phone/desktop before merge.
