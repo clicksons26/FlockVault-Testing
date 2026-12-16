@@ -91,3 +91,24 @@ assert.throws(()=>reminderPayload('custom','','','2026-12-16','once'));assert.th
  manager=false;await assert.rejects(saveReminder(get,'farm|user',p,'forbidden'));manager=true;farm='other';await assert.rejects(saveReminder(get,'farm|user',p,'forbidden'));assert.equal(writes,4);
  console.log('PASS: filters/preferences, reminder payload, scoped manager writes, duplicate retries, future completion and cross-farm/viewer refusal.');
 })().catch(e=>{console.error(e);process.exitCode=1});
+
+const {checklistData,assignRoutine}=require('../smart-farm-assistant.js');
+const h=(id,payload,created_at='2026-12-16')=>({id,payload,created_at,record_type:'hatch'});
+const ledger=[
+ h('morning',{fv_chore_definition:true,title:'Feed',area:'Pen A',frequency:'daily',start_date:'2026-12-10',fv529_routine:'morning'}),
+ h('evening',{fv_chore_definition:true,title:'Water',area:'Pen B',frequency:'daily',start_date:'2026-12-10',fv529_routine:'evening'}),
+ h('any',{fv431_task:true,fv431_title:'Check',fv431_pen:'Pen A',fv431_repeat:'daily',fv431_start:'2026-12-16'}),
+ h('future',{fv_chore_definition:true,title:'Future',frequency:'once',start_date:'2026-12-17'}),
+ h('practice',{fv431_task:true,fv431_start:'2026-12-16',fv431_repeat:'daily',fv431_practice:true}),
+ h('archived',{fv_chore_definition:true,title:'Archived',frequency:'daily',start_date:'2026-12-10',_fv_trashed_at:'2026-12-16'}),
+ h('m1',{fv_chore_completion:true,chore_id:'morning',completed_date:'2026-12-16',chore_title:'Feed',area:'Pen A'}),
+ h('m2',{fv_chore_completion:true,chore_id:'morning',completed_date:'2026-12-16',chore_title:'Feed',area:'Pen A'}),
+ h('e1',{fv_chore_completion:true,chore_id:'evening',completed_date:'2026-12-16',_fv_trashed_at:'2026-12-16'}),
+ h('archdone',{fv_chore_completion:true,chore_id:'archived',completed_date:'2026-12-15',chore_title:'Archived'}),
+ h('l1',{fv431_completion:true,fv431_task_id:'any',fv431_occurrence:'2026-12-16',fv431_done:true},'2026-12-16T08:00:00'),
+ h('l2',{fv431_completion:true,fv431_task_id:'any',fv431_occurrence:'2026-12-16',fv431_done:false},'2026-12-16T09:00:00')
+];
+const daily=checklistData(ledger,'2026-12-16');assert.equal(daily.total,3);assert.equal(daily.completed,1);assert.equal(daily.history.length,7);assert.equal(daily.history[0].completed.length,1);assert.equal(daily.history[1].completed.length,1);assert.equal(daily.items.find(x=>x.id==='any').routine,'anytime');assert.equal(daily.items.find(x=>x.id==='evening').routine,'evening');
+assert.equal(reminderPayload('chore','Water','Pen A','2026-12-16','daily','evening').fv529_routine,'evening');
+assert.throws(()=>reminderPayload('chore','Water','Pen A','2026-12-16','daily','invalid'));
+console.log('PASS: daily progress, routines, pen grouping, active schedules, deduplicated/reopened/trashed completions and seven-day history.');

@@ -1,4 +1,4 @@
-/* FlockVault Phase 52.8 — farm assistant and explicit manager chore actions. Shared by Beta and LIVE. */
+/* FlockVault Phase 52.9 — farm assistant and explicit manager chore actions. Shared by Beta and LIVE. */
 (function(root){
 'use strict';
 const DAY=86400000;
@@ -84,11 +84,13 @@ function calculate(rows,today,horizon=7,threshold=5,reviewDays=null){
 
 const viewAlerts=(alerts,view)=>alerts.filter(a=>view==='all'||(view==='today'&&a.days===0)||(view==='upcoming'&&a.days>0)||(view==='overdue'&&a.days<0));
 const prefs=x=>({horizon:[3,7,14,30].includes(Number(x?.horizon))?Number(x.horizon):7,threshold:ownNum(x?.threshold)&&Number(x.threshold)>=0&&Number(x.threshold)<=100000?Number(x.threshold):5,reviewDays:Number.isInteger(Number(x?.reviewDays))&&Number(x?.reviewDays)>=1&&Number(x?.reviewDays)<=365?Number(x.reviewDays):null,view:['all','today','upcoming','overdue'].includes(x?.view)?x.view:'all'});
-function reminderPayload(kind,title,area,date,frequency){
+const routineOf=p=>['morning','evening','anytime'].includes(p?.fv529_routine)?p.fv529_routine:'anytime';
+const routineLabels={morning:'Morning',evening:'Evening',anytime:'Anytime'};
+function reminderPayload(kind,title,area,date,frequency,routine='anytime'){
  const prefix={custom:'Reminder',backup:'Backup',brooder:'Brooder',breeding:'Breeding',chore:''}[kind];
  title=String(title||'').trim();area=String(area||'').trim();
- if(prefix===undefined||!title||title.length>100||area.length>120||!iso(date)||!['once','daily','weekly'].includes(frequency))throw Error('Enter a valid reminder name, date and repeat.');
- return {fv_chore_definition:true,title:(prefix?prefix+': ':'')+title,area,frequency,weekday:new Date(date+'T00:00:00Z').getUTCDay(),start_date:date,notes:''};
+ if(!['morning','evening','anytime'].includes(routine)||prefix===undefined||!title||title.length>100||area.length>120||!iso(date)||!['once','daily','weekly'].includes(frequency))throw Error('Enter a valid reminder name, date and repeat.');
+ return {fv_chore_definition:true,title:(prefix?prefix+': ':'')+title,area,frequency,weekday:new Date(date+'T00:00:00Z').getUTCDay(),start_date:date,notes:'',fv529_routine:routine};
 }
 function dueOn(p,date){return good(p)&&p.fv_chore_definition===true&&iso(date)&&iso(p.start_date)&&date>=p.start_date&&(p.frequency==='daily'||(p.frequency==='once'&&date===p.start_date)||(p.frequency==='weekly'&&new Date(date+'T00:00:00Z').getUTCDay()===Number(p.weekday)));}
 
@@ -97,11 +99,45 @@ function taskDueOn(p,date){
  const n=diff(date,p.fv431_start),freq=p.fv431_repeat,dt=new Date(date+'T00:00:00Z'),base=new Date(p.fv431_start+'T00:00:00Z');
  return freq==='once'?n===0:freq==='daily'?true:freq==='weekly'?n%7===0:freq==='monthly'?dt.getUTCDate()===Math.min(base.getUTCDate(),new Date(Date.UTC(dt.getUTCFullYear(),dt.getUTCMonth()+1,0)).getUTCDate()):false;
 }
+function checklistData(rows,today){
+ if(!iso(today))throw Error('Invalid checklist date.');
+ const schedules=new Map(),daily=new Map(),legacy=new Map(),start=shift(today,-6);
+ const ordered=rows.filter(r=>r.record_type==='hatch').slice().sort((a,b)=>String(a.created_at||'').localeCompare(String(b.created_at||''))||String(a.id).localeCompare(String(b.id)));
+ for(const r of ordered){const p=r.payload||{};
+  if(p.fv_chore_definition===true||p.fv431_task===true)schedules.set(String(r.id),r);
+  if(!good(p))continue;
+  if(p.fv_chore_completion===true&&p.chore_id&&iso(p.completed_date)&&p.completed_date>=start&&p.completed_date<=today)daily.set(String(p.chore_id)+'|'+p.completed_date,r);
+  if(p.fv431_completion===true&&p.fv431_task_id&&iso(p.fv431_occurrence)&&p.fv431_occurrence>=start&&p.fv431_occurrence<=today)legacy.set(String(p.fv431_task_id)+'|'+p.fv431_occurrence,r);
+ }
+ const items=[];
+ for(const [id,r] of schedules){const p=r.payload,old=p.fv431_task===true;if(!(old?taskDueOn(p,today):dueOn(p,today)))continue;
+  const done=old?legacy.get(id+'|'+today)?.payload?.fv431_done===true:daily.has(id+'|'+today);
+  items.push({id,record:r,title:name(old?p.fv431_title:p.title,'Chore'),area:name(old?p.fv431_pen:p.area,'Unassigned area'),routine:routineOf(p),done,date:today});
+ }
+ items.sort((a,b)=>a.area.localeCompare(b.area)||a.title.localeCompare(b.title)||a.id.localeCompare(b.id));
+ const history=[];
+ for(let i=0;i<7;i++){const date=shift(today,-i),completed=[];
+  for(const [k,r] of daily){const p=r.payload;if(p.completed_date!==date)continue;const def=schedules.get(String(p.chore_id))?.payload;completed.push({id:k,title:name(p.chore_title||def?.title,'Completed chore'),area:name(p.area||def?.area,'Unassigned area')});}
+  for(const [k,r] of legacy){const p=r.payload;if(p.fv431_occurrence!==date||p.fv431_done!==true)continue;const def=schedules.get(String(p.fv431_task_id))?.payload;completed.push({id:k,title:name(def?.fv431_title,'Completed task'),area:name(def?.fv431_pen,'Unassigned area')});}
+  completed.sort((a,b)=>a.area.localeCompare(b.area)||a.title.localeCompare(b.title)||a.id.localeCompare(b.id));history.push({date,completed});
+ }
+ return {items,total:items.length,completed:items.filter(x=>x.done).length,history};
+}
 const scope=b=>b?.ctx?.farm_id&&b?.me?.id?String(b.ctx.farm_id)+'|'+String(b.me.id):'';
 async function checkedContext(get,current){
  const b=get();if(!current||scope(b)!==current||b.manager!==true)throw Error('Manager sign-in required.');
  const auth=await b.api.auth.getUser();if(auth.error||auth.data?.user?.id!==b.me.id)throw Error('Session could not be verified.');
  const ensure=()=>{const n=get();if(scope(n)!==current||n.manager!==true||n.api!==b.api)throw Error('Farm or permissions changed. Refresh before trying again.');};ensure();return {b,ensure};
+}
+async function assignRoutine(get,current,id,routine,expected){
+ if(!['morning','evening','anytime'].includes(routine))throw Error('Choose a valid routine.');
+ const {b,ensure}=await checkedContext(get,current);
+ const q=await b.api.from('farm_records').select('id,payload').eq('farm_id',b.ctx.farm_id).eq('record_type','hatch').eq('id',id).maybeSingle();
+ ensure();if(q.error)throw q.error;const p=q.data?.payload;
+ if(!good(p)||!(p.fv_chore_definition===true||p.fv431_task===true)||JSON.stringify(p)!==JSON.stringify(expected))throw Error('Chore changed. Refresh before assigning its routine.');
+ if(routineOf(p)===routine)return 'Routine already assigned.';
+ const w=await b.api.from('farm_records').update({payload:{...p,fv529_routine:routine}}).eq('farm_id',b.ctx.farm_id).eq('record_type','hatch').eq('id',id).eq('payload',JSON.stringify(p)).select('id').maybeSingle();
+ ensure();if(w.error||w.data?.id!==id)throw w.error||Error('Routine could not be confirmed. Refresh before retrying.');return 'Routine saved.';
 }
 async function saveReminder(get,current,p,id){
  const {b,ensure}=await checkedContext(get,current);
@@ -133,7 +169,7 @@ async function completeChore(get,current,id,date,uuidFor,today=localDay(),legacy
  if(w.error?.code==='23505')throw Error('Completion may already be saved. Refresh before retrying.');
  if(w.error||w.data?.id!==newId)throw w.error||Error('Completion not confirmed. Refresh before retrying.');return 'Chore completed.';
 }
-if(typeof module==='object'&&module.exports)module.exports={calculate,shift,localDay,viewAlerts,prefs,reminderPayload,dueOn,taskDueOn,saveReminder,completeChore};
+if(typeof module==='object'&&module.exports)module.exports={calculate,shift,localDay,viewAlerts,prefs,reminderPayload,dueOn,taskDueOn,saveReminder,completeChore,checklistData,assignRoutine};
 if(!root.document)return;
 const doc=root.document;
 function boot(){
@@ -144,7 +180,7 @@ function boot(){
  const grid=parent=>{const e=node('div',undefined,parent);e.style.cssText='display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%, 170px),1fr));gap:10px;align-items:end';return e;};
  const field=(label,tag,parent)=>{const l=node('label',label,parent),e=node(tag,undefined,l);e.style.cssText='display:block;width:100%;min-width:0;margin-top:5px';return e;};
  const options=(sel,items)=>{for(const [v,label] of items){const o=node('option',label,sel);o.value=String(v);}};
- node('h3','🌿 Smart Farm Assistant · Phase 52.8');
+ node('h3','🌿 Smart Farm Assistant · Phase 52.9');
  node('p','See due reminders and manage your scheduled chores.');
  const settings=grid(section),pick=field('Look ahead','select',settings);options(pick,[3,7,14,30].map(x=>[x,x+' days']));
  const limit=field('Low feed per purchase (lb)','input',settings);limit.type='number';limit.min='0';limit.step='1';
@@ -156,8 +192,17 @@ function boot(){
  const date=field('Due date','input',form);date.type='date';
  const repeat=field('Repeat','select',form);options(repeat,[['once','One-time'],['daily','Daily'],['weekly','Weekly']]);
  const area=field('Pen or area (optional)','input',form);area.maxLength=120;
+ const routine=field('Routine','select',form);options(routine,[['anytime','Anytime'],['morning','Morning'],['evening','Evening']]);
  const save=btn('Save reminder',form,()=>create());
  const actionStatus=node('p','');actionStatus.setAttribute('role','status');
+ const dailyBox=node('details');dailyBox.open=true;dailyBox.className='card';node('summary','📋 Daily Farm Checklist',dailyBox);
+ const dailyStatus=node('p','Loading checklist…',dailyBox);dailyStatus.setAttribute('role','status');
+ const progress=node('progress',undefined,dailyBox);progress.max=1;progress.value=0;progress.style.cssText='width:100%;height:18px';progress.setAttribute('aria-label','Today chore completion');
+ const dailyControls=grid(dailyBox),routineFilter=field('Show routine','select',dailyControls);options(routineFilter,[['all','All routines'],['morning','Morning'],['evening','Evening'],['anytime','Anytime']]);routineFilter.value='all';routineFilter.addEventListener('change',()=>drawChecklist());
+ const completedLabel=node('label','Show completed chores',dailyControls),completedToggle=node('input',undefined,completedLabel);completedToggle.type='checkbox';completedToggle.checked=false;completedToggle.addEventListener('change',()=>drawChecklist());
+ const checklist=node('div',undefined,dailyBox);checklist.style.cssText='display:grid;gap:8px;max-height:560px;overflow:auto';
+ const historyBox=node('details',undefined,dailyBox);node('summary','Last 7 days · completion history',historyBox);const historyList=node('div',undefined,historyBox);
+ node('p','Chores without an assigned routine appear under Anytime. Pen groups use the area saved on each chore. History shows recorded completions by scheduled date.',dailyBox).className='muted';
  const tabs=node('div');tabs.style.cssText='display:flex;flex-wrap:wrap;gap:6px;margin:12px 0';tabs.setAttribute('role','group');tabs.setAttribute('aria-label','Reminder filters');
  const tabButtons={};for(const [k,label] of [['all','All'],['today','Today'],['upcoming','Upcoming'],['overdue','Overdue']])tabButtons[k]=btn(label,tabs,()=>{view=k;savePrefs();draw();});
  const status=node('p','');status.setAttribute('role','status');
@@ -169,12 +214,31 @@ function boot(){
  const prefKey=()=> 'flockvault.528.'+String(root.location?.pathname||'')+'.'+identity;
  function loadPrefs(){let p;try{p=JSON.parse(root.localStorage.getItem(prefKey()));}catch{}p=prefs(p);pick.value=String(p.horizon);limit.value=String(p.threshold);age.value=p.reviewDays===null?'':String(p.reviewDays);view=p.view;}
  function savePrefs(){if(!identity||scope(bridge())!==identity)return;try{root.localStorage.setItem(prefKey(),JSON.stringify(prefs({horizon:pick.value,threshold:limit.value,reviewDays:age.value,view})));}catch{}}
- function resetForm(){title.value='';area.value='';date.value=localDay();category.value='custom';repeat.value='once';pendingCreate=null;}
- function clear(msg){token++;rows=null;loadedAt=0;list.replaceChildren();status.textContent=msg;for(const [k,e] of Object.entries(tabButtons)){e.textContent=k[0].toUpperCase()+k.slice(1);e.setAttribute('aria-pressed',String(k===view));e.className=k===view?'':'secondary';}button.disabled=busy;}
+ function resetForm(){title.value='';area.value='';date.value=localDay();category.value='custom';repeat.value='once';routine.value='anytime';pendingCreate=null;}
+ function clear(msg){token++;rows=null;loadedAt=0;list.replaceChildren();checklist.replaceChildren();historyList.replaceChildren();dailyStatus.textContent=msg;progress.max=1;progress.value=0;status.textContent=msg;for(const [k,e] of Object.entries(tabButtons)){e.textContent=k[0].toUpperCase()+k.slice(1);e.setAttribute('aria-pressed',String(k===view));e.className=k===view?'':'secondary';}button.disabled=busy;}
  function navigate(panel){if(scope(bridge())!==identity)return;if(typeof root.fv46Navigate==='function'&&doc.getElementById(panel))root.fv46Navigate(panel);else{const n=doc.querySelector('[data-fvjump="'+panel+'"]');if(n)n.click();else actionStatus.textContent='Open this section from the farm menu.';}}
  function related(a){if(['Lockdown','Expected hatch'].includes(a.kind))return ['fv461Panel','Incubators'];if(a.kind==='Brooder review')return ['groupBrooderPanel','Group graduation'];if(a.kind==='Breeding review')return ['fvBreedingPanel','Breeding plans'];if(a.kind==='Backup reminder')return ['fvBackupPanel','Backup'];if(a.kind==='Maintenance')return ['fvMaintenancePanel','Maintenance'];if(a.kind.startsWith('Feed'))return ['fvInventoryPanel','Supplies & feed'];return null;}
  function choreFor(a){return rows?.find(r=>r.record_type==='hatch'&&(r.payload?.fv_chore_definition===true||r.payload?.fv431_task===true)&&r.id+':'+a.date===a.id);}
- function draw(){if(scope(bridge())!==identity){clear('Farm changed. Refresh reminders.');return;}if(!rows)return;list.replaceChildren();let alerts;
+ function drawChecklist(){
+  checklist.replaceChildren();historyList.replaceChildren();if(!rows||scope(bridge())!==identity){dailyStatus.textContent='Refresh to load today’s checklist.';progress.max=1;progress.value=0;return;}
+  const data=checklistData(rows,localDay());progress.max=Math.max(1,data.total);progress.value=data.completed;
+  const left=data.total-data.completed;dailyStatus.textContent=data.total?data.completed+' of '+data.total+' completed today · '+left+' remaining · '+Math.round(100*data.completed/data.total)+'%':'No chores scheduled today.';
+  const shown=data.items.filter(x=>(routineFilter.value==='all'||x.routine===routineFilter.value)&&(completedToggle.checked||!x.done));
+  if(!shown.length)node('p',data.total&&left===0?'All scheduled chores completed!':'No chores in this view.',checklist);
+  let last=null,group;
+  for(const x of shown.slice(0,120)){if(last!==x.area){last=x.area;group=node('div',undefined,checklist);group.className='card';group.style.cssText='margin:0;min-width:0;overflow-wrap:anywhere';node('h4',x.area,group);}
+   const row=node('div',undefined,group);row.style.cssText='border-top:1px solid #c6d2c0;padding:9px 0';
+   node('strong',(x.done?'✓ ':'')+x.title,row);node('p',routineLabels[x.routine]+(x.done?' · Completed':' · Unfinished'),row);
+   if(bridge()?.manager===true){const controls=node('div',undefined,row);controls.style.cssText='display:flex;flex-wrap:wrap;align-items:end;gap:8px';
+    if(!x.done){const e=btn('Complete chore',controls,()=>finish(x.record,x));e.disabled=busy;}
+    const select=field('Assign routine','select',controls);options(select,[['anytime','Anytime'],['morning','Morning'],['evening','Evening']]);select.value=x.routine;select.disabled=busy;
+    const change=btn('Save routine',controls,()=>{const chosen=select.value;if(chosen===x.routine||!root.confirm('Assign '+x.title+' to '+routineLabels[chosen]+' for its future occurrences as well?'))return;mutate(key=>assignRoutine(bridge,key,x.id,chosen,x.record.payload),()=>{});});change.disabled=true;select.addEventListener('change',()=>{change.disabled=busy||select.value===x.routine;});
+   }
+  }
+  if(shown.length>120)node('p','Showing first 120 chores. Choose a routine to narrow the list.',checklist);
+  for(const d of data.history){const e=node('div',undefined,historyList);e.style.cssText='border-top:1px solid #c6d2c0;padding:6px 0';node('strong',d.date+' · '+d.completed.length+' completed',e);for(const x of d.completed.slice(0,12))node('p',x.title+' · '+x.area,e);if(d.completed.length>12)node('p','And '+(d.completed.length-12)+' more. See chore history for details.',e);}
+ }
+ function draw(){if(scope(bridge())!==identity){clear('Farm changed. Refresh reminders.');return;}if(!rows)return;drawChecklist();list.replaceChildren();let alerts;
   try{if(limit.value.trim()==='')throw Error('Enter a feed threshold.');alerts=calculate(rows,localDay(),Number(pick.value),Number(limit.value),age.value.trim()===''?null:Number(age.value));}catch(e){status.textContent=e.message;return;}
   for(const [k,e] of Object.entries(tabButtons)){e.textContent=k[0].toUpperCase()+k.slice(1)+' ('+viewAlerts(alerts,k).length+')';e.setAttribute('aria-pressed',String(k===view));e.className=k===view?'':'secondary';}
   const shown=viewAlerts(alerts,view);status.textContent=shown.length+' of '+alerts.length+' reminders · refreshed '+new Date(loadedAt).toLocaleTimeString();
@@ -191,19 +255,19 @@ function boot(){
   try{const auth=await b.api.auth.getUser();if(auth.error||auth.data?.user?.id!==b.me.id)throw Error('Session could not be verified. Sign in again.');
    const loaded=[];for(let offset=0;offset<20000;offset+=500){if(t!==token||scope(bridge())!==id)return;const q=await b.api.from('farm_records').select('id,record_type,payload,created_at').eq('farm_id',b.ctx.farm_id).in('record_type',['hatch','health','chore','feed','bird']).order('id').range(offset,offset+499);if(q.error)throw q.error;loaded.push(...(q.data||[]));if((q.data||[]).length<500)break;if(offset===19500)throw Error('Reminder scan limit reached.');}
    if(t!==token||scope(bridge())!==id)return;rows=loaded;loadedAt=Date.now();draw();
-  }catch(e){if(t===token&&scope(bridge())===id){rows=null;list.replaceChildren();status.textContent='Unable to load reminders: '+String(e?.message||e);}}finally{if(t===token)button.disabled=busy;}}
- function controls(){save.disabled=busy;button.disabled=busy;for(const e of [title,area,date,category,repeat])e.disabled=busy;draw();}
+  }catch(e){if(t===token&&scope(bridge())===id){rows=null;list.replaceChildren();checklist.replaceChildren();historyList.replaceChildren();dailyStatus.textContent='Unable to load checklist.';progress.max=1;progress.value=0;status.textContent='Unable to load reminders: '+String(e?.message||e);}}finally{if(t===token)button.disabled=busy;}}
+ function controls(){save.disabled=busy;button.disabled=busy;for(const e of [title,area,date,category,repeat,routine])e.disabled=busy;draw();}
  async function mutate(action,success){if(busy||!identity||scope(bridge())!==identity||bridge()?.manager!==true)return;const id=identity,t=++mutation;busy=true;actionStatus.textContent='Saving…';controls();
   try{const message=await action(id);if(t!==mutation||scope(bridge())!==id)return;success();actionStatus.textContent=message;}
   catch(e){if(t===mutation&&scope(bridge())===id)actionStatus.textContent='Not confirmed: '+String(e?.message||e);}
   finally{if(t===mutation&&scope(bridge())===id){busy=false;controls();await refresh();}}
  }
- function create(){let p;try{p=reminderPayload(category.value,title.value,area.value,date.value,repeat.value);const signature=JSON.stringify(p);if(!pendingCreate||pendingCreate.signature!==signature)pendingCreate={signature,id:root.crypto.randomUUID()};}catch(e){actionStatus.textContent=e.message;return;}const id=pendingCreate.id;mutate(key=>saveReminder(bridge,key,p,id),()=>{resetForm();addBox.open=false;});}
+ function create(){let p;try{p=reminderPayload(category.value,title.value,area.value,date.value,repeat.value,routine.value);const signature=JSON.stringify(p);if(!pendingCreate||pendingCreate.signature!==signature)pendingCreate={signature,id:root.crypto.randomUUID()};}catch(e){actionStatus.textContent=e.message;return;}const id=pendingCreate.id;mutate(key=>saveReminder(bridge,key,p,id),()=>{resetForm();addBox.open=false;});}
  async function uuidFor(input){const b=new Uint8Array(await root.crypto.subtle.digest('SHA-256',new TextEncoder().encode(input)));b[6]=(b[6]&15)|128;b[8]=(b[8]&63)|128;const h=Array.from(b.slice(0,16),x=>x.toString(16).padStart(2,'0')).join('');return h.slice(0,8)+'-'+h.slice(8,12)+'-'+h.slice(12,16)+'-'+h.slice(16,20)+'-'+h.slice(20);}
  function finish(chore,a){if(busy||!root.confirm('Mark '+a.title+' complete for '+a.date+'?'))return;mutate(key=>completeChore(bridge,key,chore.id,a.date,uuidFor,localDay(),chore.payload.fv431_task===true),()=>{});}
  for(const e of [pick,limit,age])e.addEventListener('change',()=>{savePrefs();draw();});
  let lastManager=null;
- function sync(){const b=bridge(),id=scope(b),manager=b?.manager===true;if(id!==identity){identity=id;mutation++;busy=false;resetForm();loadPrefs();actionStatus.textContent='';clear(id?'Refresh reminders to load your farm.':'');wasVisible=false;controls();}
+ function sync(){const b=bridge(),id=scope(b),manager=b?.manager===true;if(id!==identity){identity=id;mutation++;busy=false;resetForm();routineFilter.value='all';completedToggle.checked=false;historyBox.open=false;loadPrefs();actionStatus.textContent='';clear(id?'Refresh reminders to load your farm.':'');wasVisible=false;controls();}
   if(manager!==lastManager){lastManager=manager;addBox.hidden=!manager;draw();}
   section.hidden=!id;const visible=!!id&&target.getClientRects().length>0;if(visible&&!wasVisible&&!button.disabled)refresh();wasVisible=visible;
  }
