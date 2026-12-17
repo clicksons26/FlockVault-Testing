@@ -1,0 +1,16 @@
+const assert=require('node:assert/strict');
+const {validate,lines,cents,validDate,eligibleBird,eligibleSale,canVoid,totals}=require('../trade-center.js');
+const {summarize}=require('../sales-center.js');
+const line=(category,quantity,description)=>({category,quantity,description});
+const v={date:'2026-12-17',partner:'Synthetic',notes:'',cashIn:'0',cashOut:'0',outgoing:[line('bird',2,'QA birds')],incoming:[line('bird',1,'QA received'),line('eggs',12,'QA eggs')],outgoingIds:['bird1'],registrations:[{tag:'QA-01',name:'',breed:'Silkie',species:'Chicken',sex:'Unknown'}]};
+assert.equal(validate(v).cash_in_cents,0);assert.equal(validate(v).outgoing_ids.length,1);assert.equal(validate(v).register_incoming[0].name,'');
+assert.equal(cents('0.01'),1);assert.equal(cents('25.99'),2599);assert.throws(()=>cents('2.001'));assert.equal(validDate('2026-02-30'),false);assert.equal(validDate('2028-02-29'),true);
+for(const change of [{cashIn:'1',cashOut:'1'},{outgoingIds:['1','2','3']},{outgoingIds:['1','1']},{incoming:[line('eggs',1,'QA')]},{outgoing:[line('bird',0,'QA')]},{registrations:[{...v.registrations[0],tag:''}]}])assert.throws(()=>validate({...v,...change}));
+const c=validate(v,{updated_at:'2026-12-17T18:00:00Z'});assert.deepEqual(c.outgoing_ids,[]);assert.deepEqual(c.register_incoming,[]);assert.ok(c.expected_updated_at);
+assert.equal(eligibleBird({payload:{status:'transferred',fv_trade_out_id:'t'}}),false);assert.equal(eligibleBird({payload:{status:'active'}}),true);
+assert.equal(eligibleSale({payload:{sales_vault:true,is_test:false,sale_type:'group',sale_date:'2026-12-17',fv_reservation_id:'x'}}),false);
+assert.equal(canVoid({transaction_kind:'trade',bird_record_ids:['1']}),false);assert.equal(canVoid({transaction_kind:'trade'}),true);
+const r=[{payload:{transaction_kind:'trade',amount_cents:0,trade_cash_out_cents:2500,sale_date:'2026-12-17',sale_type:'trade',quantity:1}},{payload:{transaction_kind:'trade',amount_cents:500,trade_cash_out_cents:0,sale_date:'2026-12-17',sale_type:'trade',quantity:1}},{payload:{sale_date:'2026-12-17',sale_type:'eggs',amount_cents:1200,quantity:12}}];
+assert.deepEqual(totals(r),{count:2,incoming:500,outgoing:2500});
+assert.deepEqual(summarize(r,'2026-12'),{amount_cents:1200,count:1,birds:0,eggs:12,invalidAmount:0,invalidDate:0,invalidQty:0,unclassified:0});
+console.log('PASS trade validation: exact cash, mixed item lines, outgoing/incoming limits, conversion-only ledger, eligible birds, zero-cash swaps and sales exclusion');

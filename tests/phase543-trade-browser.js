@@ -1,0 +1,23 @@
+(async()=>{
+ const $=id=>document.getElementById(id),assert=(condition,msg)=>{if(!condition)throw Error(msg)};
+ const wait=async(fn)=>{for(let i=0;i<120;i++){if(fn())return;await new Promise(r=>setTimeout(r,25))}throw Error('Timed out')};
+ let calls=[],rows=[{id:'qa-bird',record_type:'bird',payload:{id:'QA-BIRD',name:'Synthetic bird',breed:'Silkie',status:'active'}},{id:'qa-sale',record_type:'sale',updated_at:'2026-12-17T18:00:00Z',payload:{sales_vault:true,is_test:false,sale_type:'eggs',sale_date:'2026-12-15',description:'Synthetic eggs',amount_cents:1,quantity:12}}];
+ const api={auth:{getUser:async()=>({data:{user:{id:'qa-owner'}}})},from(){let type;const q={select:()=>q,eq:(key,v)=>{if(key==='record_type')type=v;return q},order:()=>q,range:async()=>({data:rows.filter(r=>r.record_type===type),error:null})};return q},rpc:async(name,{p_action,p_trade,p_data})=>{calls.push({name,p_action,p_trade,p_data});if(p_action==='void'){rows.find(r=>r.id===p_trade).payload.voided=true;return {data:{id:p_trade}}}const p={transaction_kind:'trade',sale_date:p_data.date,trade_partner:p_data.partner,trade_outgoing:p_data.outgoing,trade_incoming:p_data.incoming,amount_cents:p_data.cash_in_cents,trade_cash_out_cents:p_data.cash_out_cents,bird_record_ids:p_data.outgoing_ids,incoming_bird_ids:[],trade_converted:p_action==='convert'};rows=rows.filter(r=>r.id!==p_trade);rows.push({id:p_trade,record_type:'sale',payload:p});return {data:{id:p_trade}}}};
+ let b={api,me:{id:'qa-owner'},ctx:{farm_id:'qa-farm'},manager:true};
+ window.confirm=()=>true;const ui=window.fvInitTradeCenter(()=>b,async()=>{});
+ await wait(()=>$('fv543Status').textContent.includes('up to date'));
+ assert(!$('fv543Trades').hidden,'manager section visible');
+ const line=(id,cat,qty,desc)=>{const e=$(id).firstElementChild;e.querySelector('[data-key="category"]').value=cat;e.querySelector('[data-key="quantity"]').value=qty;e.querySelector('[data-key="description"]').value=desc};
+ $('fv543Date').value='2026-12-17';line('fv543Outgoing','eggs','12','QA outgoing eggs');line('fv543Incoming','supplies','1','QA received feed');$('fv543CashOut').value='3.25';
+ $('fv543Form').requestSubmit();await wait(()=>calls.length===1&&$('fv543Status').textContent.includes('saved and confirmed'));
+ assert(calls[0].p_action==='create'&&calls[0].p_data.cash_in_cents===0&&calls[0].p_data.cash_out_cents===325,'exact real cash and no fake sale price');
+ assert($('fv543Count').textContent==='1'&&$('fv543Out').textContent==='$3.25','trade metrics updated');
+ $('fv543History').querySelector('button').click();await wait(()=>calls.length===2&&$('fv543Status').textContent.includes('voided'));
+ assert($('fv543Count').textContent==='0','void excluded');
+ $('fv543Convert').value='qa-sale';$('fv543Convert').dispatchEvent(new Event('change'));
+ assert($('fv543OutgoingSection').hidden&&$('fv543RegistrationSection').hidden,'conversion cannot alter inventory');
+ line('fv543Incoming','bird','1','QA incoming item');$('fv543Form').requestSubmit();await wait(()=>calls.length===3&&$('fv543Status').textContent.includes('saved and confirmed'));
+ assert(calls[2].p_action==='convert'&&calls[2].p_trade==='qa-sale'&&calls[2].p_data.outgoing_ids.length===0&&calls[2].p_data.register_incoming.length===0,'conversion carries exact old id, no bird moves');
+ const before=calls.length;b={...b,manager:false};ui.sync();assert($('fv543Trades').hidden&&calls.length===before,'logout/member clears private view');
+ document.body.dataset.qaResult='pass';$('qa-result').textContent='PASS: actual trade UI, cash paid, history, void, ledger-only conversion, and role isolation';
+})().catch(e=>{document.body.dataset.qaResult='fail';document.getElementById('qa-result').textContent='FAIL: '+(e.stack||e.message)});

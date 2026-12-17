@@ -1,0 +1,60 @@
+<section id="fv543Trades" class="card" hidden aria-labelledby="fv543TradeTitle">
+  <style>
+    #fv543Trades[hidden],#fv543Trades [hidden]{display:none!important}
+    #fv543Trades .fv543-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px}
+    #fv543Trades .fv543-line{border:1px solid #a5bca5;padding:10px;border-radius:9px;margin:8px 0;min-width:0}
+    #fv543Trades .fv543-line label,#fv543Trades .fv543-grid label{min-width:0}
+    #fv543Trades .fv543-line input,#fv543Trades .fv543-line select{width:100%;box-sizing:border-box}
+    #fv543Trades .fv543-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:8px 0}
+    #fv543Trades .fv543-actions button{width:auto;min-height:44px;flex:0 1 auto}
+    #fv543Trades .fv543-birds{max-height:235px;overflow:auto;border:1px solid #a5bca5;border-radius:8px;padding:8px}
+    #fv543Trades .fv543-birds label{display:flex;align-items:center;gap:8px;overflow-wrap:anywhere;padding:4px}
+    #fv543Trades .fv543-birds input{width:auto;flex-shrink:0}
+    #fv543Trades .fv543-metric{padding:10px;border:1px solid #a5bca5;border-radius:8px}
+    #fv543Trades .fv543-metric strong{display:block;font-size:1.3rem}
+    #fv543Trades .fv543-error{color:#a33}
+    #fv543Trades h3,#fv543Trades h4{margin:12px 0 8px}
+    #fv543Trades .fv543-history{overflow-wrap:anywhere}
+  </style>
+  <h3 id="fv543TradeTitle">🤝 Farm Trades &amp; Bartering</h3>
+  <p>Log the items you gave and received, and any real cash exchanged. A swap with no cash records $0.00, not a sale. Only completed, real trades belong here.</p>
+  <div class="fv543-grid">
+    <div class="fv543-metric">Completed trades<strong id="fv543Count">—</strong></div>
+    <div class="fv543-metric">Trade cash received<strong id="fv543In">—</strong></div>
+    <div class="fv543-metric">Trade cash paid<strong id="fv543Out">—</strong></div>
+  </div>
+  <div class="fv543-actions"><button id="fv543Refresh" type="button" class="secondary">Refresh trades &amp; birds</button></div>
+  <p id="fv543Status" role="status" aria-live="polite">Sign in to your farm.</p>
+  <form id="fv543Form">
+    <h4 id="fv543FormTitle">Record a completed trade</h4>
+    <label>Convert a previously recorded sale (optional)
+      <select id="fv543Convert"><option value="">New trade</option></select>
+    </label>
+    <p id="fv543ConversionNotice" hidden class="warn">Conversion preserves the original sale and its previous inventory movements. Only ledger fields and any actual cash paid will change; no birds are added or moved again.</p>
+    <div class="fv543-grid"><label>Trade date<input id="fv543Date" type="date" required></label><label>Trading partner (optional)<input id="fv543Partner" maxlength="120"></label></div>
+    <div id="fv543OutgoingSection">
+      <h4>What you gave</h4><div id="fv543Outgoing"></div>
+      <div class="fv543-actions"><button id="fv543AddOutgoing" type="button" class="secondary">+ Add outgoing item</button></div>
+      <h4>Registered birds leaving the farm (optional)</h4><p class="muted">Only select registered birds you actually gave away. They will be marked Transferred — trade, and removed from their current pen. Unregistered birds and egg quantities are logged only; no hatch group or egg count changes automatically.</p>
+      <div id="fv543Birds" class="fv543-birds"></div>
+    </div>
+    <p id="fv543ConvertedOutgoing" hidden></p>
+    <h4>What you received</h4><div id="fv543Incoming"></div>
+    <div class="fv543-actions"><button id="fv543AddIncoming" type="button" class="secondary">+ Add received item</button></div>
+    <div id="fv543RegistrationSection">
+      <h4>Register incoming birds (optional)</h4>
+      <p class="muted">Add only birds not already registered. Use each bird's actual tag or ID; a name is optional. New records start active and unassigned to a pen. You can register fewer birds than you received, or register them later.</p>
+      <div id="fv543Registrations"></div>
+      <div class="fv543-actions"><button id="fv543AddRegistration" type="button" class="secondary">+ Register an incoming bird</button></div>
+    </div>
+    <h4>Cash difference</h4>
+    <div class="fv543-grid"><label>Cash received ($)<input id="fv543CashIn" type="number" min="0" step=".01" value="0" inputmode="decimal" required></label><label>Cash paid ($)<input id="fv543CashOut" type="number" min="0" step=".01" value="0" inputmode="decimal" required></label></div>
+    <p class="muted">Enter only the actual net cash direction. Leave both at zero for a straight swap; do not enter the estimated value of goods.</p>
+    <label>Notes (optional)<textarea id="fv543Notes" maxlength="1000" rows="3"></textarea></label>
+    <div class="fv543-actions"><button id="fv543Save" type="submit">Save completed trade</button><button id="fv543Clear" type="button" class="secondary">Clear form</button></div>
+  </form>
+  <h4>Trade history</h4>
+  <label>Search trades<input id="fv543Search" type="search" placeholder="Partner, item or date"></label>
+  <div id="fv543History" class="fv543-history"></div>
+  <p class="muted">Voiding is available for ledger-only new trades. Converted sales and trades with registered-bird movements need a reviewed correction to protect inventory.</p>
+</section>
