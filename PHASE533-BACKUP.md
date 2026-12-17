@@ -1,0 +1,20 @@
+# Phase 53.3 — Farm data backup & recovery review
+
+Development only, stacked on phase53-reservations-dev. No migration, deployment, restore or change to BETA or LIVE.
+
+## What changed
+- Owner/manager export uses one STABLE, SECURITY INVOKER RPC to fetch a consistent MVCC snapshot of five farm-scoped tables (farm records, catalog, customers, reservations, payment/refund events). No mutable cursor pagination or partial success. Anonymous and cross-farm access are denied, RLS still applies.
+- Version 2 JSON carries the originating project URL, farm UUID, server snapshot time, exact table counts, and SHA-256 over the canonical JSON manifest and records. It is **not** cryptographically signed or encrypted. Keep it private. The legacy accessible-records export remains available but cannot be compared.
+- The device-only verifier checks scope, duplicate IDs, table counts, checksum, customer/order/payment relationships, closed-order balances and linked sales/registered birds. Link problems are reported, not repaired. A structurally valid backup with broken links can still be downloaded with a warning, to preserve evidence.
+- Recovery review fetches a fresh snapshot and compares locally, only for a matching farm AND project, displaying identical/missing/changed/new row counts. Review export includes record IDs and issue codes, never customer names, contact details, or payloads. No writes, file upload, automatic import, or overwrite. Changing farm/account clears loaded backup and pending results.
+- Limits: browser file limit 100 MiB; server snapshot checks per-table row caps and 90 MiB serialized size. Server/hosting limits can fail sooner. For oversized farms, use managed backup. Storage files, auth users, membership, entitlement, and system configuration are outside this app backup. Existing photo references are retained in farm_records, not the image bytes. This is **farm data backup**, not full disaster recovery.
+
+## Before releasing
+1. Apply prior migrations and then phase53-sales-backup.sql in an **isolated development project**. Verify actual RLS, scope, all table counts with admin comparison, absence of grants to unauthorized users, payload sizing and snapshot consistency with concurrent reservation pickup/void/payments.
+2. Run tests/phase53-backup-rls-roundtrip.sql in isolated development only. It creates rollback fixtures, checks snapshot visibility and exact privileged roundtrip of catalog/customer/order/payment rows linked to an unchanged existing sale, and rolls back. Run existing phase53 RLS and transaction tests.
+3. Run Node tests and browser tests on phone and desktop: owner export, member denial, malformed/compressed-large files, corrupted checksum, mixed farm/project, legacy file, additions/changes/loss, sign-out during export/verification/comparison, browser download behavior. Verify existing modules and legacy export.
+4. Before enabling any restoration in production, use a separately approved admin recovery workflow in an isolated clone: verify actual source project/farm and checksum, compare with current snapshot, preserve newer records, restore exact identifiers and FK references, keep sales/inventory/ledger atomic, back up storage objects and auth/farm metadata separately, and verify restored receipts/void history. The rollback fixture exercises only recovery of the new tables when the linked sale still exists; missing linked farm records, photo files and permissions require a separately tested recovery procedure. Never feed a BETA backup into LIVE. The app deliberately has no write restore button.
+5. Back up BETA and obtain owner approval before applying migrations or deploying. Keep LIVE separate.
+
+## Development verification
+Node backup tests (checksum, five tables, legacy verification, financial integrity, changed/missing/new rows, project/farm scope, mocked download and stale account) passed. Existing sales/reservation unit tests and integrated script syntax tests must pass. SQL/actual browser tests not executed in this environment.
