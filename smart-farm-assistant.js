@@ -193,8 +193,10 @@ async function completeChore(get,current,id,date,uuidFor,today=localDay(),legacy
  if(w.error?.code==='23505')throw Error('Completion may already be saved. Refresh before retrying.');
  if(w.error||w.data?.id!==newId)throw w.error||Error('Completion not confirmed. Refresh before retrying.');return 'Chore completed.';
 }
-if(typeof module==='object'&&module.exports)module.exports={calculate,shift,localDay,viewAlerts,prefs,reminderPayload,dueOn,taskDueOn,saveReminder,completeChore,checklistData,assignRoutine,notificationCapability,requestDevicePermission,showTestNotification};
+if(typeof module==='object'&&module.exports)module.exports={calculate,shift,localDay,viewAlerts,prefs,reminderPayload,dueOn,taskDueOn,saveReminder,completeChore,checklistData,assignRoutine,notificationCapability,requestDevicePermission,showTestNotification,good,taskInfo};
 if(!root.document)return;
+// Calendar uses the same reminder rules as the Assistant; no independent ledger.
+root.fv54CalendarSource=Object.freeze({calculate,prefs,good,taskInfo});
 const doc=root.document;
 function boot(){
  const target=doc.getElementById('commandCenter');if(!target||doc.getElementById('fv526Assistant'))return;
