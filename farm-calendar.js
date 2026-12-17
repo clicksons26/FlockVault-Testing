@@ -134,6 +134,7 @@ function init(get,source,doc=root.document){
   e.preventDefault();if(busy||!rows||!manager())return;
   let p,signature,id;try{
    p=source.reminderPayload($('NewKind').value,$('NewTitle').value,$('NewArea').value,$('NewDate').value,$('NewRepeat').value,$('NewRoutine').value);
+   if(!monthValid(p.start_date.slice(0,7)))throw Error('Choose a reminder date between 1900 and 2099.');
    signature=JSON.stringify(p);if(!pendingCreate||pendingCreate.signature!==signature)pendingCreate={signature,id:root.crypto.randomUUID()};
    id=pendingCreate.id;
   }catch(error){actionSay(error.message||String(error));return;}

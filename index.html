@@ -246,7 +246,7 @@ main{max-width:1050px}
           <label>Type<select id="fv54NewKind"><option value="custom">Custom reminder</option><option value="chore">Chore</option><option value="backup">Backup</option><option value="brooder">Brooder review</option><option value="breeding">Breeding review</option></select></label>
           <label>Title<input id="fv54NewTitle" required maxlength="100" placeholder="What needs doing?"></label>
           <label>Area<input id="fv54NewArea" maxlength="120" placeholder="Optional pen or area"></label>
-          <label>Date<input id="fv54NewDate" type="date" required></label>
+          <label>Date<input id="fv54NewDate" type="date" min="1900-01-01" max="2099-12-31" required></label>
           <label>Repeat<select id="fv54NewRepeat"><option value="once">Once</option><option value="daily">Daily</option><option value="weekly">Weekly</option></select></label>
           <label>Routine<select id="fv54NewRoutine"><option value="anytime">Anytime</option><option value="morning">Morning</option><option value="evening">Evening</option></select></label>
         </div>
