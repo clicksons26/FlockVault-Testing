@@ -1,5 +1,5 @@
 /* FlockVault offline app-shell cache v1. This does NOT queue or sync farm records. */
-const CACHE = 'fv-testing-shell-v1-542a-calendar';
+const CACHE = 'fv-testing-shell-v1-542b-pickups';
 const CORE = ['./','./index.html','./founding-flock.js','./feedback-center.js','./smart-farm-assistant.js','./sales-center.js','./reservations-center.js','./backup-center.js','./farm-calendar.js','./manifest.webmanifest','./icons/flockvault-192.png','./icons/flockvault-512.png','./assets/founding-tribute.png','./assets/founding-roosters.png','./assets/colt-ford-dashboard.png'];
 const SUPABASE_CDN = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js';
 self.addEventListener('install',event=>event.waitUntil((async()=>{const cache=await caches.open(CACHE);await cache.addAll(CORE);try{await cache.add(new Request(SUPABASE_CDN,{mode:'cors'}));}catch(e){console.warn('Optional CDN caching failed',e);}await self.skipWaiting();})()));

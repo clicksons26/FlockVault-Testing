@@ -1,4 +1,4 @@
-/* FlockVault Phase 54.2A — farm calendar with explicit manager reminder and chore actions. */
+/* FlockVault Phase 54.2B — interactive farm calendar and pickup scheduling. */
 (function(root){
 'use strict';
 const DAY=86400000, LIMIT=20000, PAGE=500, TYPES=['hatch','health','chore','feed','bird'];
@@ -95,6 +95,21 @@ function init(get,source,doc=root.document){
   const p=el('p',when);if(a.days<0)p.className='fv54-overdue';box.append(p,el('p',a.detail));
   if(a.status==='ready')p.classList.add('fv54-ready');
   const link=sourcePanel(a);if(link&&(link[0]!=='financePanel'||manager())&&(link[0]!=='salesPanel'||manager())){const b=el('button',link[1]);b.type='button';b.className='secondary';b.onclick=()=>{if(scope(get())!==identity||get()?.api!==client)return;if(typeof root.fv46Navigate==='function'){root.fv46Navigate(link[0]);if(a.source==='legacy-task')doc.getElementById('fv431Panel')?.scrollIntoView?.({block:'start'});}};box.append(b)}
+  if(manager()&&a.category==='pickup'&&root.fv542bPickup){
+   const order=orders.find(o=>String(o.id)===a.id);
+   if(order?.updated_at){
+    const edit=el('details'),summary=el('summary','Change pickup date'),form=el('form'),label=el('label','Pickup date'),input=el('input');
+    input.type='date';input.min='1900-01-01';input.max='2099-12-31';input.value=a.date||'';label.append(input);form.append(label);
+    const save=el('button','Save pickup date'),clear=el('button','Date TBD');save.type='submit';clear.type='button';save.className=clear.className='fv54-write';save.disabled=clear.disabled=busy;
+    const change=day=>{
+     if(busy||!manager()||!root.fv542bPickup.pickupDay(day)){actionSay('Choose a valid date or Date TBD.');return;}
+     if(day===null&&!root.confirm('Set pickup date to TBD? The order and payments remain unchanged.'))return;
+     void mutate(guard=>root.fv542bPickup.reschedulePickup(guard,order,day),()=>{if(day){month=day.slice(0,7);selected=day;modelKey='';$('Filter').value='pickup';$('View').value='day';}});
+    };
+    form.onsubmit=e=>{e.preventDefault();if(!input.value){actionSay('Choose a date or Date TBD.');return;}change(input.value)};
+    clear.onclick=()=>change(null);form.append(save,clear,el('p','Confirm the new date with your customer.'));edit.append(summary,form);box.append(edit);
+   }
+  }
   // A saved daily or legacy chore occurrence can be completed, never an automatically derived hatch, maintenance or inventory event.
   if(manager()&&a.date&&a.date<=today&&['daily-chore','legacy-task'].includes(a.source)){
    const b=el('button','Mark complete');b.className='fv54-write';b.type='button';b.disabled=busy;const id=String(a.id).slice(0,-(a.date.length+1));
@@ -148,7 +163,7 @@ function init(get,source,doc=root.document){
   try{
    const auth=await b.api.auth.getUser();if(!current(b,g))return;if(auth.error||auth.data?.user?.id!==b.me.id)throw Error('Session could not be verified. Sign in again.');
    const jobs=[pageAll(b,'farm_records','id,farm_id,record_type,payload,created_at',q=>q.in('record_type',TYPES),()=>current(b,g)),
-    b.manager===true?pageAll(b,'fv_sales_reservations','id,farm_id,description,quantity,status,pickup_date',q=>q.in('status',['reserved','ready']),()=>current(b,g)):Promise.resolve([])];
+    b.manager===true?pageAll(b,'fv_sales_reservations','id,farm_id,description,quantity,status,pickup_date,updated_at',q=>q.in('status',['reserved','ready']),()=>current(b,g)):Promise.resolve([])];
    const [r,o]=await Promise.allSettled(jobs);if(!current(b,g))return;if(r.status!=='fulfilled')throw r.reason;
    rows=r.value;orders=o.status==='fulfilled'?o.value:[];orderError=o.status==='rejected';loadedAt=Date.now();draw();
   }catch(e){if(current(b,g)){clearData();say('Unable to load saved calendar: '+(e.message||String(e)))}}
@@ -168,6 +183,7 @@ function init(get,source,doc=root.document){
   else if(visible&&rows&&!busy&&JSON.stringify(readPrefs())!==settingsKey){modelKey='';draw()}
   wasVisible=visible;
  }
+ root.addEventListener?.('fv:pickup-rescheduled',()=>{if(wasVisible&&!busy&&manager())void refresh()});
  sync();return {sync,refresh};
 }
 if(typeof module==='object'&&module.exports)module.exports={monthBounds,moveMonth,calendarModel,scope,pageAll,sourcePanel,init};
