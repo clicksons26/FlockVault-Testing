@@ -1,0 +1,15 @@
+'use strict';
+const assert=require('node:assert/strict');
+const {cents,validDay,quote,summarize,scope}=require('../reservations-center.js');
+assert.equal(cents('12.50'),1250);assert.equal(cents('0.01'),1);for(const bad of ['0','-1','1.005','1e3','1,000',undefined,Infinity])assert.equal(cents(bad),null);
+assert.equal(validDay('2028-02-29'),true);assert.equal(validDay('2026-02-29'),false);assert.equal(validDay('2026-13-01'),false);
+assert.deepEqual(quote({name:'Eggs',category:'eggs',pack_qty:12,price_cents:1500},3),{description:'Eggs',category:'eggs',quantity:36,total_cents:4500});
+assert.throws(()=>quote({pack_qty:12,price_cents:15},100000));assert.throws(()=>quote({archived:true,pack_qty:1,price_cents:10},1));
+const order=(id,status,total_cents=5000)=>({id,status,total_cents});
+const event=(id,kind,amount_cents)=>({reservation_id:id,kind,amount_cents});
+const result=summarize([order('a','reserved'),order('b','ready'),order('c','completed'),order('d','voided'),order('e','cancelled')],[event('a','payment',1500),event('b','payment',5000),event('b','refund',500),event('c','payment',5000),event('d','payment',5000),event('d','refund',3000)]);
+assert.equal(result.open,2);assert.equal(result.ready,1);assert.equal(result.held,6000);assert.equal(result.due,4000);assert.equal(result.refund,2000);
+assert.equal(result.orders.find(e=>e.id==='c').net,5000);
+assert.throws(()=>summarize([order('a','reserved')],[event('a','payment',5001)]));assert.throws(()=>summarize([order('a','reserved')],[event('a','refund',1)]));assert.throws(()=>summarize([order('a','completed')],[event('a','payment',4999)]));assert.throws(()=>summarize([order('a','cancelled')],[event('a','payment',1)]));assert.throws(()=>summarize([order('a','completing')],[]));assert.throws(()=>summarize([], [event('a','payment',1)]));
+assert.equal(scope({api:{},ctx:{farm_id:'a'},me:{id:'u'},manager:true}),'a:u');assert.equal(scope({api:{},ctx:{farm_id:'a'},me:{id:'u'},manager:false}),'');assert.equal(scope({}), '');
+console.log('PASS: money, calendar dates, catalog packs, order balances, refunds, invalid states, account scope.');
