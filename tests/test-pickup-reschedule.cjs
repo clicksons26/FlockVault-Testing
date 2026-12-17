@@ -1,0 +1,21 @@
+'use strict';
+const assert=require('node:assert/strict');
+const {pickupDay,reschedulePickup}=require('../reservations-center.js');
+assert.equal(pickupDay(null),true);assert.equal(pickupDay('2028-02-29'),true);
+for(const x of [undefined,'','2026-02-30','1899-12-31','2100-01-01','12/21/2026',7])assert.equal(pickupDay(x),false);
+(async()=>{
+ const order={id:'o',farm_id:'farm',status:'ready',pickup_date:'2026-12-21',updated_at:'2026-12-17T18:00:00.123456+00:00'};
+ let calls=[],response={data:{id:'o',status:'ready',pickup_date:'2026-12-22',updated_at:'2026-12-17T18:01:00Z',changed:true}},context;
+ const api={auth:{async getUser(){return {data:{user:{id:'u'}}}}},async rpc(name,args){calls.push({name,args});return response}};
+ context={api,ctx:{farm_id:'farm'},me:{id:'u'},manager:true};const get=()=>context;
+ assert.equal(await reschedulePickup(get,order,'2026-12-22'),'Pickup rescheduled to 2026-12-22.');
+ assert.deepEqual(calls[0],{name:'fv542b_reschedule_pickup',args:{p_farm:'farm',p_order:'o',p_expected_updated_at:order.updated_at,p_pickup_date:'2026-12-22'}});
+ response={data:{...response.data,pickup_date:null,changed:false}};assert.equal(await reschedulePickup(get,order,null),'Pickup date already saved.');
+ for(const bad of [{...order,farm_id:'other'},{...order,status:'completed'},{...order,updated_at:null}])await assert.rejects(()=>reschedulePickup(get,bad,null));
+ await assert.rejects(()=>reschedulePickup(get,order,'2026-02-30'));
+ context.manager=false;await assert.rejects(()=>reschedulePickup(get,order,null));context.manager=true;
+ api.auth.getUser=async()=>{context={...context,ctx:{farm_id:'other'}};return {data:{user:{id:'u'}}}};
+ await assert.rejects(()=>reschedulePickup(get,order,null),/changed/);
+ assert.equal(calls.length,2);
+ console.log('PASS: strict pickup dates, exact versioned date-only RPC, no cross-farm or member writes, stale session, null/idempotent confirmation');
+})().catch(e=>{console.error(e);process.exitCode=1});

@@ -20,6 +20,15 @@ const old=$('Month').value;$('Next').click();assert($('Month').value!==old,'mont
 grid.querySelector('[aria-current=date]').click();assert($('View').value==='day','selecting a day returns to day agenda');
 f.failPickup=true;$('Refresh').click();await wait(loaded,'partial failure');assert($('Status').textContent.includes('Pickup information unavailable')&&a.textContent.includes('Fixture feed flock')&&!a.textContent.includes('Fixture private pickup'),'partial pickup error preserves chores without stale data');
 f.failPickup=false;$('Refresh').click();await wait(loaded,'restore pickup query');
+const pickupCard=()=>[...a.querySelectorAll('article')].find(e=>e.textContent.includes('Fixture private pickup'));
+let edit=pickupCard().querySelector('details');assert(edit,'pickup date editor');edit.open=true;
+edit.querySelector('input').value=f.date(2);edit.querySelector('button[type=submit]').click();
+await wait(()=>loaded()&&a.textContent.includes('Fixture private pickup')&&$('ActionStatus').textContent.includes('rescheduled'),'calendar rescheduled and jumps to new date');
+assert(f.pickupWrites===1&&$('Filter').value==='pickup','date-only write and pickup filter');
+pickupCard().querySelector('details').open=true;pickupCard().querySelector('button[type=button].fv54-write').click();
+await wait(()=>loaded()&&$('Undated').textContent.includes('Fixture private pickup'),'pickup now TBD');
+assert(f.pickupWrites===2&&!a.textContent.includes('Fixture private pickup'),'TBD removes scheduled day');
+$('Today').click();select('Filter','all');
 assert(!$('NewBox').hidden&&!$('NewFields').disabled,'manager may create reminders');
 $('NewBox').open=true;assert(document.documentElement.scrollWidth<=window.innerWidth+1,'opened reminder form fits viewport');$('NewTitle').value='Fixture invalid date';$('NewDate').value='2100-01-01';assert(!$('NewForm').checkValidity(),'unsupported calendar dates rejected');$('NewTitle').value='Fixture new reminder';$('NewArea').value='Fixture pen';$('NewDate').value=f.today;$('NewRepeat').value='once';$('NewRoutine').value='evening';
 f.failWrite=true;$('NewSave').click();await wait(()=>loaded()&&$('ActionStatus').textContent.includes('Fixture save rejected'),'save error');assert(f.writes.length===0&&$('NewTitle').value==='Fixture new reminder','failed save does not clear input');

@@ -444,6 +444,13 @@ main{max-width:1050px}
   <section class="fv532-row" id="fv532Detail" hidden>
     <h4 id="fv532DetailTitle"></h4><p id="fv532DetailBalance"></p>
     <div id="fv532History"></div>
+    <form id="fv532RescheduleForm" hidden>
+      <h4>Pickup schedule</h4>
+      <p id="fv532CurrentPickup"></p>
+      <label>New pickup date<input id="fv532RescheduleDate" type="date" min="1900-01-01" max="2099-12-31"></label>
+      <div class="fv532-actions"><button type="submit" id="fv532RescheduleSave">Save pickup date</button><button type="button" class="secondary" id="fv532RescheduleClear">Date TBD</button></div>
+      <p class="muted small">Date changes do not change payments, quantities, inventory, or reservation status. Contact your customer to confirm the new date.</p>
+    </form>
     <form id="fv532PaymentForm">
       <h4>Log money received or refunded</h4>
       <div class="grid">

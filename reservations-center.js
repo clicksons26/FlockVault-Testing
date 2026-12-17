@@ -15,16 +15,29 @@
   const money=n=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(n/100);
   const localDay=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
   const scope=b=>b?.manager===true&&b.api&&b.me?.id&&b.ctx?.farm_id?b.ctx.farm_id+':'+b.me.id:'';
+  const pickupDay=v=>v===null||(typeof v==='string'&&validDay(v)&&v>='1900-01-01'&&v<='2099-12-31');
+  async function reschedulePickup(getContext,order,day){
+    const b=getContext(),key=scope(b);
+    if(!key||!order||order.farm_id!==b.ctx.farm_id||!order.id||!OPEN.has(order.status)||typeof order.updated_at!=='string'||!Number.isFinite(Date.parse(order.updated_at)))throw Error('Refresh the open reservation as a farm manager.');
+    if(!pickupDay(day))throw Error('Choose a valid pickup date between 1900 and 2099, or set date TBD.');
+    const ensure=()=>{const n=getContext();if(scope(n)!==key||n?.api!==b.api)throw Error('Farm or permissions changed. Refresh before trying again.');};
+    const auth=await b.api.auth.getUser();ensure();if(auth.error||auth.data?.user?.id!==b.me.id)throw Error('Session could not be verified.');
+    const result=await b.api.rpc('fv542b_reschedule_pickup',{p_farm:b.ctx.farm_id,p_order:order.id,p_expected_updated_at:order.updated_at,p_pickup_date:day});ensure();
+    if(result.error)throw result.error;
+    const d=result.data;if(d?.id!==order.id||!OPEN.has(d.status)||d.pickup_date!==day||typeof d.updated_at!=='string'||!Number.isFinite(Date.parse(d.updated_at))||typeof d.changed!=='boolean')throw Error('Pickup date not confirmed. Refresh before retrying.');
+    if(typeof window!=='undefined')window.dispatchEvent(new Event('fv:pickup-rescheduled'));
+    return d.changed?(day?'Pickup rescheduled to '+day+'.':'Pickup date set to TBD.'):'Pickup date already saved.';
+  }
   function init(getContext,onComplete){
     const $=id=>document.getElementById('fv532'+id),root=document.getElementById('fv532');if(!root)return null;
-    let identity='',client=null,generation=0,ready=false,busy=false,customers=[],catalog=[],data=null,editing=null,selected=null,selectedBirds=new Set(),pending=null;
+    let identity='',client=null,generation=0,ready=false,busy=false,customers=[],catalog=[],data=null,editing=null,selected=null,selectedBirds=new Set(),pending=null,pickupEditKey='';
     const current=b=>!!identity&&scope(b)===identity&&scope(getContext())===identity&&b.api===client&&getContext().api===client;
     const say=(s,error=false)=>{$('Status').textContent=s;$('Status').classList.toggle('fv532-error',error)};
     const el=(t,s)=>{const n=document.createElement(t);n.textContent=s;return n};
     function btn(label,fn){const e=el('button',label);e.type='button';e.className='secondary';e.disabled=busy||!ready;e.onclick=fn;return e}
     function options(e,rows,placeholder,label){const old=e.value;e.replaceChildren();let n=el('option',placeholder);n.value='';e.append(n);for(const r of rows){n=el('option',label(r));n.value=r.id;e.append(n)}e.value=rows.some(r=>r.id===old)?old:''}
     function clearCustomer(){editing=null;$('CustomerForm').reset();$('CustomerSave').textContent='Add customer';$('CustomerCancel').hidden=true}
-    function closeDetail(){selected=null;selectedBirds.clear();$('PaymentForm').reset();$('CompleteForm').reset();$('BirdSearch').value='';$('Detail').hidden=true;$('History').replaceChildren();$('Birds').replaceChildren()}
+    function closeDetail(){pickupEditKey='';$('RescheduleForm').reset();selected=null;selectedBirds.clear();$('PaymentForm').reset();$('CompleteForm').reset();$('BirdSearch').value='';$('Detail').hidden=true;$('History').replaceChildren();$('Birds').replaceChildren()}
     function renderBirds(o){const b=getContext(),list=$('Birds');list.replaceChildren();$('BirdSection').hidden=o.category!=='bird';if(o.category!=='bird')return;
       const search=$('BirdSearch').value.trim().toLowerCase();const eligible=(b.birds||[]).filter(r=>!r.payload?._fv_trashed_at).map(r=>({id:r.id,label:String(b.birdLabel(r))}));const valid=new Set(eligible.map(r=>r.id));for(const id of selectedBirds)if(!valid.has(id))selectedBirds.delete(id);
       for(const r of eligible.filter(r=>r.label.toLowerCase().includes(search))){const label=el('label',''),check=el('input','');check.type='checkbox';check.checked=selectedBirds.has(r.id);check.disabled=busy;check.onchange=()=>{if(check.checked){if(selectedBirds.size>=Math.min(o.quantity,500)){check.checked=false;say('Selected birds cannot exceed quantity or 500.',true);return}selectedBirds.add(r.id)}else selectedBirds.delete(r.id);$('BirdCount').textContent=selectedBirds.size+' registered bird(s) selected'};label.append(check,el('span',r.label));list.append(label)}
@@ -32,6 +45,11 @@
     }
     function detail(o){if(!o){closeDetail();return}$('Detail').hidden=false;$('DetailTitle').textContent=o.description+' · '+(customers.find(c=>c.id===o.customer_id)?.name||'Customer');$('DetailBalance').textContent='Order '+money(o.total_cents)+' · Net received '+money(o.net)+(o.status==='voided'?' · Refund still due '+money(o.net):' · Remaining '+money(o.total_cents-o.net))+' · '+o.status;
       const history=$('History');history.replaceChildren();for(const p of [...o.events].sort((a,b)=>String(b.payment_date).localeCompare(String(a.payment_date))||String(b.created_at).localeCompare(String(a.created_at))))history.append(el('p',p.payment_date+' · '+(p.kind==='refund'?'Refund':'Payment')+' · '+money(Number(p.amount_cents))+' · '+p.method+(p.notes?' · '+p.notes:'')));if(!o.events.length)history.append(el('p','No payments logged.'));
+      const pickupKey=o.id+'|'+o.updated_at;
+      $('RescheduleForm').hidden=!OPEN.has(o.status);
+      if(pickupEditKey!==pickupKey){pickupEditKey=pickupKey;$('RescheduleDate').value=o.pickup_date||'';}
+      $('CurrentPickup').textContent=o.pickup_date?'Current pickup: '+o.pickup_date:'Pickup date: TBD';
+      for(const id of ['RescheduleDate','RescheduleSave','RescheduleClear'])$(id).disabled=busy||!ready||!!pending||!OPEN.has(o.status)||!o.updated_at;
       $('PaymentForm').hidden=!(OPEN.has(o.status)||o.status==='voided'&&o.net>0);
       const canPay=OPEN.has(o.status)&&o.net<o.total_cents, canRefund=(OPEN.has(o.status)||o.status==='voided')&&o.net>0;
       $('Kind').options[0].disabled=!canPay;$('Kind').options[1].disabled=!canRefund;if($('Kind').selectedOptions[0]?.disabled)$('Kind').value=canPay?'payment':'refund';
@@ -72,10 +90,23 @@
     $('Quote').onclick=()=>{try{const q=quote(catalog.find(x=>x.id===$('Catalog').value),$('Packs').value);$('Description').value=q.description;$('Category').value=q.category;$('Quantity').value=q.quantity;$('Total').value=(q.total_cents/100).toFixed(2);say('Catalog price filled. Review the agreed total before saving.')}catch(e){say(e.message,true)}};
     $('OrderForm').onsubmit=e=>{e.preventDefault();try{const values={customer_id:$('Customer').value,description:$('Description').value.trim(),category:$('Category').value,quantity:integer($('Quantity').value,1,100000),total_cents:cents($('Total').value),pickup_date:$('Pickup').value||null,notes:$('Notes').value.trim()};if(!customers.some(c=>c.id===values.customer_id&&!c.archived)||!values.description||!values.quantity||!values.total_cents||values.pickup_date&&!validDay(values.pickup_date))throw Error('Choose a customer and enter a valid description, quantity, total and pickup date.');const id=request('create',null,values);void action(id,'create',values,()=>{$('OrderForm').reset();selected=id})}catch(e){say(e.message,true)}};
     $('PaymentForm').onsubmit=e=>{e.preventDefault();try{const o=data?.orders.find(o=>o.id===selected),kind=$('Kind').value,amount=cents($('Amount').value),date=$('PaymentDate').value;if(!o||!amount||!validDay(date))throw Error('Enter a positive amount and valid date.');const v={amount_cents:amount,payment_date:date,method:$('Method').value,notes:$('PaymentNotes').value.trim()};v.request_id=request(kind,o.id,v);void action(o.id,kind,v,()=>{$('Amount').value='';$('PaymentNotes').value=''})}catch(e){say(e.message,true)}};
+    async function changePickup(day){
+      const o=data?.orders.find(o=>o.id===selected),b=getContext();
+      if(!current(b)||busy||!ready||!o||!OPEN.has(o.status))return;
+      if(pending){say('Review the unconfirmed transaction before rescheduling.',true);return;}
+      if(!pickupDay(day)||(day===null&&!window.confirm('Set this order’s pickup date to TBD? The reservation and payments will remain unchanged.'))){if(!pickupDay(day))say('Choose a valid pickup date.',true);return;}
+      busy=true;render();let msg='',err=false;
+      try{msg=await reschedulePickup(()=>current(b)?getContext():null,o,day);}
+      catch(e){msg='Pickup not confirmed: '+(e.message||'Refresh and review before retrying.');err=true;}
+      finally{if(current(b)){const ok=await refresh();if(current(b)){busy=false;render();if(ok)say(msg,err);}}}
+    }
+    $('RescheduleForm').onsubmit=e=>{e.preventDefault();const day=$('RescheduleDate').value;if(!day)return say('Choose a date, or use Date TBD.',true);void changePickup(day)};
+    $('RescheduleClear').onclick=()=>void changePickup(null);
+    window.addEventListener('fv:pickup-rescheduled',()=>{const b=getContext();if(current(b)&&!busy)void refresh()});
     $('BirdSearch').oninput=()=>{const o=data?.orders.find(o=>o.id===selected);if(o)renderBirds(o)};
     $('CompleteForm').onsubmit=e=>{e.preventDefault();const o=data?.orders.find(o=>o.id===selected);if(!o||!OPEN.has(o.status)||o.net!==o.total_cents||!validDay($('SaleDate').value))return say('Full payment and actual pickup date are required.',true);const ids=[...selectedBirds];if(window.confirm('Complete actual pickup for '+money(o.total_cents)+'? '+ids.length+' registered bird(s) will move to Sold. No second payment will be created.'))void action(o.id,'complete',{sale_date:$('SaleDate').value,bird_ids:ids},()=>{selectedBirds.clear()})};
     sync();return {sync,refresh:()=>{if(!busy)void refresh()}};
   }
-  if(typeof module!=='undefined'&&module.exports)module.exports={cents,validDay,quote,summarize,scope};
-  if(typeof window!=='undefined')window.fvInitReservations=init;
+  if(typeof module!=='undefined'&&module.exports)module.exports={cents,validDay,quote,summarize,scope,pickupDay,reschedulePickup};
+  if(typeof window!=='undefined'){window.fvInitReservations=init;window.fv542bPickup=Object.freeze({reschedulePickup,pickupDay});}
 })();
