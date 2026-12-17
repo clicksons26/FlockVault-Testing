@@ -18,6 +18,10 @@
  assert($('fv543OutgoingSection').hidden&&$('fv543RegistrationSection').hidden,'conversion cannot alter inventory');
  line('fv543Incoming','bird','1','QA incoming item');$('fv543Form').requestSubmit();await wait(()=>calls.length===3&&$('fv543Status').textContent.includes('saved and confirmed'));
  assert(calls[2].p_action==='convert'&&calls[2].p_trade==='qa-sale'&&calls[2].p_data.outgoing_ids.length===0&&calls[2].p_data.register_incoming.length===0,'conversion carries exact old id, no bird moves');
+ $('fv543Date').value='2026-12-17';line('fv543Outgoing','bird','1','QA outgoing bird');line('fv543Incoming','bird','1','QA incoming bird');$('fv543Birds').querySelector('input').checked=true;
+ $('fv543AddRegistration').click();const reg=$('fv543Registrations').firstElementChild;reg.querySelector('[data-key="tag"]').value='QA-IN';reg.querySelector('[data-key="breed"]').value='Silkie';
+ $('fv543Form').requestSubmit();await wait(()=>calls.length===4&&$('fv543Status').textContent.includes('saved and confirmed'));
+ assert(calls[3].p_data.outgoing_ids[0]==='qa-bird'&&calls[3].p_data.register_incoming[0].tag==='QA-IN'&&calls[3].p_data.register_incoming[0].name==='', 'explicit outgoing selection and optional unnamed incoming registration');
  const before=calls.length;b={...b,manager:false};ui.sync();assert($('fv543Trades').hidden&&calls.length===before,'logout/member clears private view');
- document.body.dataset.qaResult='pass';$('qa-result').textContent='PASS: actual trade UI, cash paid, history, void, ledger-only conversion, and role isolation';
+ document.body.dataset.qaResult='pass';$('qa-result').textContent='PASS: actual trade UI, cash paid, history, void, ledger-only conversion, incoming/outgoing registration, and role isolation';
 })().catch(e=>{document.body.dataset.qaResult='fail';document.getElementById('qa-result').textContent='FAIL: '+(e.stack||e.message)});

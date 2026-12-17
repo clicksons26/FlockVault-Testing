@@ -37,6 +37,12 @@ begin
  perform public.fv543_trade_action(f,'void',ledger,'{}');
  if (select count(*) from public.farm_records where id in (ledger,e) and payload->>'voided'='true')<>2 then raise exception 'Trade and cash companion not both voided';end if;
  if public.fv543_trade_action(f,'void',ledger,'{}')->>'unchanged'<>'true' then raise exception 'Void retry not idempotent';end if;
+ -- The pre-existing bird-sale RPC must not accept forged trade markers.
+ insert into public.farm_records(farm_id,record_type,payload) values(f,'bird','{"id":"QA-FORGE","name":"QA forge guard","status":"active","pen":null}') returning id into old_bird;
+ begin
+ perform public.flockvault_record_bird_sale(f,jsonb_build_object('sale_date','2026-12-15','sales_vault',true,'is_test',false,'sale_type','single','description','QA forged marker','amount_cents',100,'quantity',1,'transaction_kind','trade','bird_record_ids',jsonb_build_array(old_bird)),array[old_bird]);
+ raise exception 'Legacy RPC accepted forged trade marker';
+ exception when raise_exception then if sqlerrm='Legacy RPC accepted forged trade marker' then raise;end if;end;
  -- Existing actual sale conversion must not alter inventory history again.
  insert into public.farm_records(farm_id,record_type,payload) values(f,'bird','{"id":"QA-LEGACY-OUT","name":"QA legacy bird","status":"active","pen":null}') returning id into old_bird;
  old:=public.flockvault_record_bird_sale(f,jsonb_build_object('sale_date','2026-12-15','sales_vault',true,'is_test',false,'sale_type','single','description','QA prior barter','amount_cents',1,'quantity',1,'bird_record_ids',jsonb_build_array(old_bird)),array[old_bird]);
