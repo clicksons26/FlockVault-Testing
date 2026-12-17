@@ -1,0 +1,75 @@
+name: Phase 53 isolated QA
+on:
+  push:
+    branches: [phase53-qa-dev]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: phase53-qa-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: fv_synthetic_qa
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: synthetic-ci-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d fv_synthetic_qa"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 15
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: 5432
+      PGDATABASE: fv_synthetic_qa
+      PGUSER: postgres
+      PGPASSWORD: synthetic-ci-only
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Run client tests on synthetic data
+        run: |
+          node --version
+          node tests/test-sales-center.cjs
+          node tests/test-reservations.cjs
+          node tests/test-backup-center.cjs
+      - name: Build disposable PostgreSQL schema
+        run: |
+          psql --version
+          psql -X -v ON_ERROR_STOP=1 -f tests/phase53-synthetic-baseline.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/phase53-sales-catalog.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/phase53-reservations.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/phase53-sales-backup.sql
+      - name: Run isolated SQL integration tests
+        run: |
+          psql -X -v ON_ERROR_STOP=1 -f tests/phase53-catalog-rls.sql
+          psql -X -v ON_ERROR_STOP=1 -f tests/phase53-reservations-rls.sql
+          psql -X -v ON_ERROR_STOP=1 -f tests/phase53-backup-rls-roundtrip.sql
+          psql -X -v ON_ERROR_STOP=1 -f tests/phase53-registered-pickup.sql
+
+      - name: Real browser UI workflow on desktop and mobile-sized viewport
+        shell: bash
+        run: |
+          set -euo pipefail
+          node tests/build-phase53-browser-fixture.cjs
+          python3 -m http.server 8765 --bind 127.0.0.1 >/tmp/fv-qa-http.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for i in {1..20}; do
+            if curl -fsS http://127.0.0.1:8765/tests/phase53-browser-fixture.generated.html >/dev/null; then break; fi
+            sleep 1
+          done
+          command -v google-chrome
+          for size in 1280,900 390,844; do
+            profile=$(mktemp -d)
+            timeout 45s google-chrome --headless --no-sandbox --disable-dev-shm-usage --disable-background-networking --user-data-dir="$profile" --window-size="$size" --virtual-time-budget=20000 --dump-dom http://127.0.0.1:8765/tests/phase53-browser-fixture.generated.html >"/tmp/fv-qa-$size.html" 2>"/tmp/fv-qa-$size.log"
+            python3 -c 'import sys,re,html; s=open(sys.argv[1]).read(); m=re.search(r"<pre id=\"qa-result\">([\s\S]*?)</pre>",s); print(html.unescape(m.group(1)) if m else "No QA result"); sys.exit(0 if "data-qa-result=\"pass\"" in s else 1)' "/tmp/fv-qa-$size.html"
+            rm -rf "$profile"
+          done
