@@ -1,0 +1,31 @@
+name: Phase 54.2A isolated interactive calendar QA
+on:
+  push:
+    branches: [phase542a-calendar-dev]
+permissions:
+  contents: read
+jobs:
+  calendar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Model and read scope
+        run: |
+          node --check farm-calendar.js
+          node --check smart-farm-assistant.js
+          node tests/test-farm-calendar.cjs
+          node tests/build-phase54-browser.cjs
+      - name: Actual calendar UI in desktop and phone Chrome
+        run: |
+          set -eu
+          python3 -m http.server 8765 --bind 127.0.0.1 > /tmp/fv54-http.log 2>&1 &
+          server=$!
+          trap 'kill "$server" || true' EXIT
+          for i in 1 2 3 4 5; do curl -fsS http://127.0.0.1:8765/tests/phase54-calendar-fixture.generated.html >/dev/null && break; sleep 1; done
+          for size in 1280,900 390,844; do
+            profile=$(mktemp -d)
+            timeout 45s google-chrome --headless --no-sandbox --disable-dev-shm-usage --disable-background-networking --user-data-dir="$profile" --window-size="$size" --virtual-time-budget=15000 --dump-dom http://127.0.0.1:8765/tests/phase54-calendar-fixture.generated.html > /tmp/fv54-dom.html 2>/tmp/fv54-chrome.log
+            python3 -c 'import re,sys; h=open("/tmp/fv54-dom.html").read(); m=re.search(r"<pre id=\"qa-result\"[^>]*>.*?</pre>",h,re.S); print(m.group(0) if m else "No QA result"); sys.exit(0 if m and "data-qa-result=\"pass\"" in m.group(0) else 1)'
+            rm -rf "$profile"
+          done

@@ -225,7 +225,7 @@ main{max-width:1050px}
     @media(min-width:800px){#fv54CalendarPanel .fv54-day{min-height:76px;padding:8px 4px}}
   </style>
   <h2 id="fv54Title">📅 Farm Calendar</h2>
-  <p class="muted small">Open farm tasks, incubation deadlines and scheduled pickups from your saved records. This calendar does not change records or send notifications.</p>
+  <p class="muted small">Open farm tasks, incubation deadlines and scheduled pickups from your saved records. Managers can save reminders or mark scheduled chores complete. The calendar does not send notifications.</p>
   <div class="fv54-controls">
     <button id="fv54Prev" type="button" class="secondary" aria-label="Previous month">‹ Previous</button>
     <button id="fv54Today" type="button" class="secondary">Today</button>
@@ -238,6 +238,23 @@ main{max-width:1050px}
     <label>Agenda<select id="fv54View"><option value="day">Selected day</option><option value="month">Whole month</option></select></label>
   </div>
   <p id="fv54Status" role="status" aria-live="polite">Sign in to view your calendar.</p>
+  <details id="fv54NewBox" hidden>
+    <summary>＋ Add farm reminder</summary>
+    <form id="fv54NewForm">
+      <fieldset id="fv54NewFields" style="border:0;padding:0;margin:8px 0;min-width:0">
+        <div class="fv54-controls">
+          <label>Type<select id="fv54NewKind"><option value="custom">Custom reminder</option><option value="chore">Chore</option><option value="backup">Backup</option><option value="brooder">Brooder review</option><option value="breeding">Breeding review</option></select></label>
+          <label>Title<input id="fv54NewTitle" required maxlength="100" placeholder="What needs doing?"></label>
+          <label>Area<input id="fv54NewArea" maxlength="120" placeholder="Optional pen or area"></label>
+          <label>Date<input id="fv54NewDate" type="date" min="1900-01-01" max="2099-12-31" required></label>
+          <label>Repeat<select id="fv54NewRepeat"><option value="once">Once</option><option value="daily">Daily</option><option value="weekly">Weekly</option></select></label>
+          <label>Routine<select id="fv54NewRoutine"><option value="anytime">Anytime</option><option value="morning">Morning</option><option value="evening">Evening</option></select></label>
+        </div>
+        <button type="submit" id="fv54NewSave">Save reminder</button>
+      </fieldset>
+    </form>
+  </details>
+  <p id="fv54ActionStatus" role="status" aria-live="polite"></p>
   <div class="fv54-legend" aria-label="Event types">
     <span><i class="fv54-dot chore"></i> Chores</span><span><i class="fv54-dot hatch"></i> Incubation</span><span><i class="fv54-dot reminder"></i> Reminders</span><span id="fv54PickupLegend"><i class="fv54-dot pickup"></i> Pickups</span>
   </div>
