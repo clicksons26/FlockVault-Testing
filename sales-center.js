@@ -37,7 +37,7 @@
     let amount=0,count=0,birds=0,eggs=0,invalidAmount=0,invalidDate=0,invalidQty=0,unclassified=0;
     for(const r of rows){
       const p=r.payload||{};
-      if(flag(p.is_test)||flag(p.voided)||flag(p.is_voided)||p._fv_trashed_at)continue;
+      if(p.transaction_kind==='trade'||flag(p.is_test)||flag(p.voided)||flag(p.is_voided)||p._fv_trashed_at)continue;
       const date=p.sale_date||p.date;
       if(!validDate(date)){invalidDate++;continue}
       if(date.slice(0,7)!==month)continue;
