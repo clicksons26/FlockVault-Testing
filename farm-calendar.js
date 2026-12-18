@@ -188,6 +188,7 @@ function init(get,source,doc=root.document){
 }
 if(typeof module==='object'&&module.exports)module.exports={monthBounds,moveMonth,calendarModel,scope,pageAll,sourcePanel,init};
 if(root.document){
+ root.fv55CalendarModel=calendarModel;
  const boot=()=>{if(!root.fv54CalendarSource||root.fv54CalendarSync)return;const app=init(()=>root.__fvBreedingResultsBridge?.(),root.fv54CalendarSource,root.document);if(app){root.fv54CalendarSync=app.sync;root.setInterval(app.sync,600)}};
  if(root.document.readyState==='loading')root.document.addEventListener('DOMContentLoaded',boot,{once:true});else boot();
 }

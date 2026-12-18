@@ -1,0 +1,16 @@
+(async()=>{
+ const $=id=>document.getElementById(id),assert=(ok,m)=>{if(!ok)throw Error(m)};
+ let manager=true,farm='farm',reads=0,delay=null,nav='',failOrders=false;
+ const dt=new Date(),now=[dt.getFullYear(),String(dt.getMonth()+1).padStart(2,'0'),String(dt.getDate()).padStart(2,'0')].join('-');
+ const rows=[{id:'b',farm_id:'farm',record_type:'bird',payload:{name:'QA bird',status:'active'}},{id:'ch',farm_id:'farm',record_type:'hatch',payload:{fv_chore_definition:true,title:'Feed flock',area:'All pens',frequency:'once',start_date:now}},{id:'case',farm_id:'farm',record_type:'hatch',payload:{fv549_case:true,fv549_bird_id:'b',fv549_date:now,fv549_kind:'Injury recovery',fv549_location:'Temporary pen',fv549_reason:'Actual fixture',fv549_followup:now}}];
+ const orders=[{id:'o',farm_id:'farm',description:'QA reservation',quantity:1,status:'ready',pickup_date:now}];
+ const api={from(table){assert(['farm_records','fv_sales_reservations'].includes(table),'Unexpected table');return {select(){return this},eq(k,v){assert(k==='farm_id'&&v===farm,'Wrong farm');return this},in(){return this},order(){return this},range:async()=>{reads++;if(delay)await delay;if(failOrders&&table==='fv_sales_reservations')return {error:{message:'Simulated reservation error'}};return {data:table==='farm_records'?rows:orders};}}}};
+ try{window.fv46Navigate=id=>{nav=id;};const sources=()=>({smart:window.fv54CalendarSource,calendar:window.fv55CalendarModel,health:window.fv55HealthModel,recovery:window.fv55RecoveryModel,feed:window.fv55FeedModel});
+ const app=window.fvInitTaskCenter(()=>({api,ctx:{farm_id:farm},me:{id:'user'},manager}),sources);await app.refresh();assert(reads===2,'Expected two scoped reads');assert(!$('fv550Report').hidden,'Report hidden');assert($('fv550Today').textContent.includes('Feed flock')&&$('fv550Today').textContent.includes('QA reservation')&&$('fv550Today').textContent.includes('QA bird'),'Unified source items missing');
+ $('fv550Category').value='recovery';$('fv550Category').onchange();assert(!$('fv550Today').textContent.includes('Feed flock')&&$('fv550Today').textContent.includes('QA bird'),'Category filter incorrect');$('fv550Today').querySelector('button').click();assert(nav==='fv549RecoveryPanel','Wrong source shortcut');
+ $('fv550State').value='overdue';$('fv550State').onchange();assert($('fv550TodayBox').hidden,'Status filter not applied');
+ failOrders=true;await app.refresh();assert($('fv550Report').hidden&&$('fv550CSV').disabled&&$('fv550Status').textContent.includes('Simulated reservation error'),'Partial data was displayed');failOrders=false;
+ let resolve;delay=new Promise(r=>resolve=r);const req=app.refresh();farm='newfarm';app.sync();resolve();await req;assert($('fv550Report').hidden&&$('fv550Today').textContent==='','Old farm task data left exposed');manager=false;app.sync();assert($('fv550TaskPanel').hidden&&$('fv550CSV').disabled,'Member access visible');
+ $('qa-result').textContent='PASS: shared actual source models, two read-only farm queries, category/state filters, source navigation, full-report failure and role/session clearing';document.body.dataset.qaResult='pass';
+ }catch(e){$('qa-result').textContent='FAIL: '+e.stack;document.body.dataset.qaResult='fail';}
+})();

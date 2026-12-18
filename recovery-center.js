@@ -127,5 +127,5 @@ function init(getBridge){
  $('fv549CSV').onclick=()=>{if(!report||!scope||!same(scope)||loading)return;const url=URL.createObjectURL(new Blob([csv(report)],{type:'text/csv;charset=utf-8'})),a=document.createElement('a');a.href=url;a.download='FlockVault-recovery-'+report.asOf+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
  root.fv549RecoveryRefresh=refresh;sync();return {sync,refresh,save};
 }
-if(typeof module!=='undefined')module.exports={buildCase,buildEvent,calculate,csv,init};else root.fvInitRecoveryCenter=init;
+if(typeof module!=='undefined')module.exports={buildCase,buildEvent,calculate,csv,init};else {root.fvInitRecoveryCenter=init;root.fv55RecoveryModel=calculate;}
 })(typeof window==='undefined'?globalThis:window);

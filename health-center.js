@@ -136,5 +136,5 @@ function init(getBridge){
  $('fv548CSV').onclick=()=>{if(!report||!scope||!same(scope)||loading)return;const url=URL.createObjectURL(new Blob([csv(report)],{type:'text/csv;charset=utf-8'})),a=document.createElement('a');a.href=url;a.download='FlockVault-health-'+report.asOf+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
  root.fv548HealthRefresh=refresh;sync();return {sync,refresh,save};
 }
-if(typeof module!=='undefined')module.exports={buildHealth,calculate,csv,init};else root.fvInitHealthCenter=init;
+if(typeof module!=='undefined')module.exports={buildHealth,calculate,csv,init};else {root.fvInitHealthCenter=init;root.fv55HealthModel=calculate;}
 })(typeof window==='undefined'?globalThis:window);
