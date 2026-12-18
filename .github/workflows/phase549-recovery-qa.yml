@@ -3,7 +3,7 @@ on:
   push:
     branches: [phase549-recovery-dev]
 permissions:
-  contents: write
+  contents: read
 jobs:
   pickup:
     runs-on: ubuntu-latest
@@ -30,8 +30,6 @@ jobs:
       PGPASSWORD: synthetic-ci-only
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-      - name: Integrate exact BETA baseline on dev branch only
-        run: python3 tests/patch-phase549-beta.py
       - name: Client and model regressions
         run: |
           python3 - <<'PY2'
@@ -108,11 +106,3 @@ jobs:
               rm -rf "$profile"
             done
           done
-      - name: Save tested integration on exact dev branch
-        if: github.ref == 'refs/heads/phase549-recovery-dev'
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add index.html service-worker.js
-          git commit -m "Integrate validated recovery center into BETA development branch"
-          git push origin HEAD:refs/heads/phase549-recovery-dev
