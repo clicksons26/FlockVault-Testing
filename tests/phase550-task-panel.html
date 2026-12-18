@@ -1,0 +1,43 @@
+<section class="panel fv46off" id="fv550TaskPanel" hidden>
+ <style>
+ #fv550TaskPanel[hidden],#fv550TaskPanel [hidden]{display:none!important}
+ #fv550TaskPanel .fv550-controls{display:flex;flex-wrap:wrap;align-items:end;gap:10px}
+ #fv550TaskPanel .fv550-controls label,#fv550TaskPanel .fv550-controls button{flex:1 1 145px;min-width:0}
+ #fv550TaskPanel button{min-height:42px}
+ #fv550TaskPanel .fv550-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,125px),1fr));gap:10px}
+ #fv550TaskPanel .fv550-metric{padding:12px;border:1px solid #a9baa7;border-radius:8px;min-width:0;overflow-wrap:anywhere}
+ #fv550TaskPanel .fv550-metric span,#fv550TaskPanel .fv550-metric strong{display:block}
+ #fv550TaskPanel .fv550-metric strong{font-size:1.5rem;margin:5px 0}
+ #fv550TaskPanel .fv550-task{display:flex;flex-wrap:wrap;gap:12px;align-items:center;padding:11px 0;border-bottom:1px solid #a9baa7}
+ #fv550TaskPanel .fv550-task div{flex:1 1 230px;min-width:0;overflow-wrap:anywhere}
+ #fv550TaskPanel .fv550-task small{display:block;margin-top:4px}
+ #fv550TaskPanel .fv550-task p{margin:6px 0 0}
+ #fv550TaskPanel .fv550-task.overdue{border-left:4px solid #bc5d41;padding-left:9px}
+ #fv550TaskPanel .fv550-task.today{border-left:4px solid #668c73;padding-left:9px}
+ #fv550TaskPanel .fv550-task.review{border-left:4px solid #aa863a;padding-left:9px}
+ </style>
+ <h2>📋 Farm Task Center · Phase 55.0</h2>
+ <p class="muted">Owner/manager view of actual saved farm activity. Open the source module to complete, create or reschedule an item. The task center does not alter records or send push notifications.</p>
+ <div class="fv550-controls"><button type="button" id="fv550Refresh">Refresh farm tasks</button><button type="button" id="fv550CSV" class="secondary" disabled>Export all tasks CSV</button></div>
+ <p id="fv550Status" role="status" aria-live="polite">Refresh to load actual farm tasks.</p>
+ <div class="fv550-controls">
+  <label>Look ahead<select id="fv550Horizon"><option value="7">Next 7 days</option><option value="14" selected>Next 14 days</option><option value="30">Next 30 days</option></select></label>
+  <label>Activity<select id="fv550Category"><option value="all">All activity</option><option value="chores">Chores</option><option value="hatching">Hatching</option><option value="pickups">Customer pickups</option><option value="health">Health &amp; treatments</option><option value="recovery">Quarantine &amp; recovery</option><option value="feed">Feed &amp; supplies</option><option value="farm">Other farm reminders</option></select></label>
+  <label>Show<select id="fv550State"><option value="all">All open items</option><option value="overdue">Overdue</option><option value="today">Today</option><option value="upcoming">Upcoming</option><option value="review">Needs review</option><option value="undated">Date not set</option></select></label>
+ </div>
+ <details class="card"><summary>Reminder settings</summary><div class="fv550-controls">
+  <label>Low feed (lb per feed)<input type="number" id="fv550LowLb" min="0" max="100000" step="any" value="10"></label>
+  <label>Low feed (estimated days)<input type="number" id="fv550LowDays" min="0" max="100000" step="any" value="3"></label>
+  <label>Brooder review age (days; optional)<input type="number" id="fv550Brooder" min="1" max="365" step="1" placeholder="Leave blank if not set"></label>
+ </div><p class="muted">Settings apply to this view. Feed estimates use 30-day logged usage; never assume a physical count or safe time without checking. Optional brooder review age is your own reminder, not a readiness determination.</p></details>
+ <div id="fv550Report" hidden>
+  <p id="fv550Period" class="muted"></p>
+  <div id="fv550Metrics" class="fv550-metrics"></div>
+  <div class="card" id="fv550OverdueBox"><h3>Overdue</h3><div id="fv550Overdue"></div></div>
+  <div class="card" id="fv550TodayBox"><h3>Today</h3><div id="fv550Today"></div></div>
+  <div class="card" id="fv550UpcomingBox"><h3>Upcoming</h3><div id="fv550Upcoming"></div></div>
+  <div class="card" id="fv550ReviewBox"><h3>Needs review</h3><div id="fv550Review"></div></div>
+  <div class="card" id="fv550UndatedBox"><h3>Date not set</h3><div id="fv550Undated"></div></div>
+  <div class="card"><h3>About this task list</h3><p id="fv550Quality"></p><p class="muted">Recurring overdue chores follow the existing calendar's 14-day history window; open one-time reminders can remain overdue longer. A completed source record is excluded where its existing module records completion. Withdrawal reviews and health reminders do not establish medical or food-safety clearance. Counts represent reminders and events, not distinct birds.</p></div>
+ </div>
+</section>
