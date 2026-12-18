@@ -1,0 +1,62 @@
+<section class="panel fv46off" id="fv549RecoveryPanel" hidden>
+ <style>
+ #fv549RecoveryPanel[hidden],#fv549RecoveryPanel [hidden]{display:none!important}
+ #fv549RecoveryPanel .fv549-controls{display:flex;flex-wrap:wrap;align-items:end;gap:10px}
+ #fv549RecoveryPanel .fv549-controls label,#fv549RecoveryPanel .fv549-controls button{flex:1 1 150px;min-width:0}
+ #fv549RecoveryPanel button{min-height:42px}
+ #fv549RecoveryPanel .fv549-form,#fv549RecoveryPanel .fv549-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:10px}
+ #fv549RecoveryPanel .fv549-form label{min-width:0}
+ #fv549RecoveryPanel .fv549-form input:not([type=checkbox]),#fv549RecoveryPanel .fv549-form select,#fv549RecoveryPanel .fv549-form textarea{width:100%;max-width:100%;box-sizing:border-box}
+ #fv549RecoveryPanel .fv549-wide{grid-column:1/-1}
+ #fv549RecoveryPanel .fv549-metric{padding:12px;border:1px solid #a9baa7;border-radius:8px;min-width:0;overflow-wrap:anywhere}
+ #fv549RecoveryPanel .fv549-metric span,#fv549RecoveryPanel .fv549-metric small{display:block}
+ #fv549RecoveryPanel .fv549-metric strong{display:block;font-size:1.4rem;margin:5px 0}
+ #fv549RecoveryPanel .fv549-scroll{max-width:100%;overflow:auto}
+ #fv549RecoveryPanel table{width:100%;border-collapse:collapse;min-width:600px}
+ #fv549RecoveryPanel td,#fv549RecoveryPanel th{text-align:left;padding:8px;border-bottom:1px solid #9eae9c;overflow-wrap:anywhere;max-width:340px;white-space:normal}
+ </style>
+ <h2>🩺 Quarantine &amp; Recovery · Phase 54.9</h2>
+ <p class="muted">Owner/manager view. Record actual separation, recovery observations and returns. This is a case log, not medical advice or clearance. No bird, pen, inventory, treatment or withdrawal record is automatically changed.</p>
+ <div class="fv549-controls"><button type="button" id="fv549Refresh">Refresh cases</button><button type="button" id="fv549Health">Farm health records</button><button type="button" id="fv549Flock">Flock &amp; pens</button><button type="button" id="fv549CSV" class="secondary" disabled>Export case CSV</button></div>
+ <p id="fv549Status" role="status" aria-live="polite">Refresh to load birds and cases.</p>
+ <div class="card">
+  <h3>Start an actual isolation / recovery case</h3>
+  <div class="fv549-form">
+   <label>Registered bird<select id="fv549StartBird"><option value="">Choose a registered bird</option></select></label>
+   <label>Linked health entry (optional)<select id="fv549StartHealth"><option value="">No health link</option></select></label>
+   <label>Actual start date<input type="date" id="fv549StartDate"></label>
+   <label>Case type<select id="fv549StartKind"><option>Quarantine / new arrival</option><option>Injury recovery</option><option>Illness monitoring</option><option>Other separation</option></select></label>
+   <label class="fv549-wide">Reason / observation<textarea id="fv549StartReason" rows="2" maxlength="1500"></textarea></label>
+   <label>Actual temporary location<input id="fv549StartLocation" maxlength="200" placeholder="Isolation location"></label>
+   <label>Next review date (optional)<input type="date" id="fv549StartFollowup"></label>
+  </div>
+  <p class="muted">If the bird already has an open case, add a check-in below. If the bird physically changed pens, record the inventory movement separately in Flock &amp; pens.</p>
+  <p><label><input type="checkbox" id="fv549StartConfirmed"> This is actual isolation or recovery activity.</label></p><button type="button" id="fv549SaveStart" disabled>Save actual isolation case</button>
+ </div>
+ <div class="card">
+  <h3>Record a check-in, location or actual return</h3>
+  <div class="fv549-form">
+   <label>Open case<select id="fv549EventCase"><option value="">Choose open case</option></select></label>
+   <label>Actual event<select id="fv549EventKind"><option>Check-in</option><option>Location observation</option><option>Returned to flock</option><option>Closed without return</option></select></label>
+   <label>Actual event date<input type="date" id="fv549EventDate"></label>
+   <label>Actual location / return destination<input id="fv549EventLocation" maxlength="200" placeholder="Required for location or return"></label>
+   <label class="fv549-wide">Observations / event details<textarea id="fv549EventNotes" rows="3" maxlength="1500"></textarea></label>
+   <label>Next review date (open cases only)<input type="date" id="fv549EventFollowup"></label>
+   <label><input type="checkbox" id="fv549EventClear"> Clear previously recorded follow-up</label>
+  </div>
+  <p class="muted">A recorded return means you confirm the return already occurred. It does not determine recovery, quarantine duration, safe flock reintroduction, or withdrawal clearance. Closing a case stops its case-review reminder only.</p>
+  <p><label><input type="checkbox" id="fv549EventConfirmed"> This event actually occurred.</label></p><button type="button" id="fv549SaveEvent" disabled>Save actual recovery event</button>
+ </div>
+ <p id="fv549SaveStatus" role="status" aria-live="polite"></p>
+ <div id="fv549Report" hidden>
+  <div id="fv549Metrics" class="fv549-metrics"></div>
+  <div class="fv549-controls">
+   <label>Review window<select id="fv549Horizon"><option value="7">Next 7 days</option><option value="14" selected>Next 14 days</option><option value="30">Next 30 days</option></select></label>
+   <label>Case status<select id="fv549Show"><option value="all">All cases</option><option value="open">Open cases</option><option value="closed">Closed cases</option></select></label>
+   <label>Case history<select id="fv549Filter"><option value="">All cases</option></select></label>
+  </div>
+  <div class="card"><h3>Case register and follow-up reminders</h3><p class="muted">Overdue and upcoming reminders appear here only. Review dates are user-entered, not automatic quarantine recommendations.</p><div class="fv549-scroll"><table><thead><tr><th>Bird</th><th>Case type</th><th>Start</th><th>Reason</th><th>Last isolation location</th><th>Linked health entry</th><th>Next review</th><th>Review status</th><th>Recorded case status</th><th>Closure date</th><th>Return / closure location</th></tr></thead><tbody id="fv549Cases"></tbody></table></div></div>
+  <div class="card"><h3>Recovery event history</h3><div class="fv549-scroll"><table><thead><tr><th>Bird</th><th>Date</th><th>Event</th><th>Notes</th><th>Location</th><th>Next review entered</th><th>Record status</th></tr></thead><tbody id="fv549History"></tbody></table></div></div>
+  <div class="card"><h3>Data quality</h3><p id="fv549Quality"></p><p class="muted">Conflicting open cases and events after closure must be reviewed in the original records. This report never combines or deletes them automatically.</p></div>
+ </div>
+</section>
