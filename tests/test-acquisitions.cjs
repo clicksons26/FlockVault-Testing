@@ -1,0 +1,6 @@
+const assert=require('node:assert/strict');const fs=require('node:fs'),vm=require('node:vm');const {cents,quantity}=require('../acquisitions.js');
+assert.equal(cents('12.35'),1235);assert.equal(cents('1.555'),null);assert.equal(cents(''),null);assert.equal(quantity('5.25','supplies'),5.25);assert.equal(quantity('5.25','eggs'),null);assert.equal(quantity('0','bird'),null);
+const h=fs.readFileSync(require('node:path').join(__dirname,'../index.html'),'utf8'),fn=h.slice(h.indexOf('function fExpense(r){'),h.indexOf('function fRecords(){'));const c=vm.createContext({});vm.runInContext(fn,c);
+const p={fv545_acquisition:true,acquisition_kind:'purchase',purchase_date:'2026-12-18',amount_cents:500,category:'Acquisition: bird',vendor:'QA'};
+assert.equal(c.fExpense({id:'p',payload:p}).type,'acquisition_expense');assert.equal(c.fExpense({id:'p',payload:{...p,receipt_id:'receipt'}}),null);assert.equal(c.fExpense({id:'p',payload:{...p,voided:true}}),null);assert.equal(c.fExpense({id:'p',payload:{...p,acquisition_kind:'gift',amount_cents:0}}),null);assert.equal(c.fExpense({id:'r',payload:{receipt_vault:true,purchase_date:'2026-12-18',amount_cents:500}}).type,'receipt_expense');
+console.log('Acquisition quantity/cost and receipt-aware finance tests passed');

@@ -1,0 +1,12 @@
+(async()=>{
+ const $=id=>document.getElementById(id),assert=(a,m)=>{if(!a)throw Error(m)},tick=()=>new Promise(r=>setTimeout(r,25));let manager=true,changes=0,calls=[];
+ const dt=new Date(),day=[dt.getFullYear(),String(dt.getMonth()+1).padStart(2,'0'),String(dt.getDate()).padStart(2,'0')].join('-');
+ let snapshot={acquisitions:[],receipts:[{id:'receipt',date:day,vendor:'QA receipt',remaining:1000}],supplies:[{id:'feed',name:'QA feed',category:'Feed',quantity:3,unit:'lb'}],trades:[{id:'trade',date:day,source:'QA trade',incoming:[{quantity:3,description:'QA eggs',category:'eggs'}],cash_out:0}]};
+ const api={auth:{getUser:async()=>({data:{user:{id:'user'}}})},rpc:async(name,args)=>{calls.push([name,args]);if(name.endsWith('snapshot'))return {data:snapshot};const d=args.p_data;snapshot.acquisitions.unshift({id:args.p_id,payload:{description:d.description,quantity:d.quantity,acquisition_category:d.category,acquisition_kind:d.kind,purchase_date:d.date,amount_cents:d.amount_cents,vendor:d.source,inventory_mode:d.inventory_mode,receipt_id:d.receipt_id,bird_ids:[]}});return {data:{id:args.p_id}}}};
+ try{window.confirm=()=>true;const app=window.fvInitAcquisitions(()=>({api,ctx:{farm_id:'farm'},me:{id:'user'},manager}),async()=>{changes++});await app.refresh();
+ assert(!$('fv545AcquisitionPanel').hidden,'Owner panel hidden');assert($('fv545Trades').textContent.includes('QA eggs'),'Trade history missing');
+ $('fv545Category').value='eggs';$('fv545Category').onchange();$('fv545Mode').value='stock';$('fv545Mode').oninput();$('fv545Source').value='QA source';$('fv545Description').value='QA eggs';$('fv545Quantity').value='12';$('fv545Cost').value='5';$('fv545Cost').oninput();$('fv545Receipt').value='receipt';$('fv545Save').click();await tick();
+ const call=calls.find(x=>x[1].p_action==='create');assert(call?.[1].p_data.receipt_id==='receipt','Matched receipt not sent');assert(call[1].p_data.inventory_mode==='stock'&&call[1].p_data.quantity===12,'Egg stock request incorrect');assert(changes===1,'Refresh callback missing');assert($('fv545Rows').textContent.includes('Receipt linked'),'Receipt history missing');
+ manager=false;app.sync();assert($('fv545AcquisitionPanel').hidden,'Member panel exposed');$('qa-result').textContent='PASS: acquisition purchase with receipt link, egg stock, incoming trade history and farm permissions';document.body.dataset.qaResult='pass';
+ }catch(e){$('qa-result').textContent='FAIL: '+e.stack;document.body.dataset.qaResult='fail';}
+})();
