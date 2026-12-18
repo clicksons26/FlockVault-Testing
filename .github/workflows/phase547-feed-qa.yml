@@ -1,0 +1,110 @@
+name: Phase 54.7 isolated feed inventory QA
+on:
+  push:
+    branches: [phase547-feed-dev]
+permissions:
+  contents: write
+jobs:
+  pickup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: fv_synthetic_qa
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: synthetic-ci-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d fv_synthetic_qa"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 15
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: 5432
+      PGDATABASE: fv_synthetic_qa
+      PGUSER: postgres
+      PGPASSWORD: synthetic-ci-only
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Integrate exact BETA baseline on dev branch only
+        run: python3 tests/patch-phase547-beta.py
+      - name: Client and model regressions
+        run: |
+          python3 - <<'PY2'
+          import re,pathlib,subprocess,tempfile
+          h=pathlib.Path('index.html').read_text()
+          for m in re.finditer(r'<script\b([^>]*)>(.*?)</script>',h,re.S|re.I):
+              if 'src=' in m.group(1) or not m.group(2).strip(): continue
+              with tempfile.NamedTemporaryFile(suffix='.js',mode='w') as f:
+                  f.write(m.group(2)); f.flush()
+                  subprocess.run(['node','--check',f.name],check=True)
+          PY2
+          node --check feed-center.js
+          node tests/test-feed-center.cjs
+          node --check production-center.js
+          node tests/test-production-center.cjs
+          node --check acquisitions.js
+          node tests/test-acquisitions.cjs
+          node --check egg-inventory.js
+          node tests/test-egg-inventory.cjs
+          node --check trade-center.js
+          node tests/test-trade-center.cjs
+          node --check farm-calendar.js
+          node --check reservations-center.js
+          node tests/test-pickup-reschedule.cjs
+          node tests/test-sales-center.cjs
+          node tests/test-reservations.cjs
+          node tests/test-farm-calendar.cjs
+          node tests/test-backup-center.cjs
+      - name: Build disposable PostgreSQL schema and test authorization/data invariants
+        run: |
+          psql -X -v ON_ERROR_STOP=1 -f tests/phase53-synthetic-baseline.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/phase53-sales-catalog.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/phase53-reservations.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/phase53-sales-backup.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/phase542b-pickup-reschedule.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/phase543-trades.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/phase544-egg-inventory.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/phase545-acquisitions.sql
+          psql -X -v ON_ERROR_STOP=1 -f tests/phase545-acquisitions.sql
+          psql -X -v ON_ERROR_STOP=1 -f tests/phase544-egg-inventory.sql
+          psql -X -v ON_ERROR_STOP=1 -f tests/phase543-trades.sql
+          psql -X -v ON_ERROR_STOP=1 -f tests/phase542b-pickup-reschedule.sql
+          psql -X -v ON_ERROR_STOP=1 -f tests/phase53-catalog-rls.sql
+          psql -X -v ON_ERROR_STOP=1 -f tests/phase53-reservations-rls.sql
+          psql -X -v ON_ERROR_STOP=1 -f tests/phase53-backup-rls-roundtrip.sql
+          psql -X -v ON_ERROR_STOP=1 -f tests/phase53-registered-pickup.sql
+      - name: Actual calendar and reservation UI in desktop and phone Chrome
+        run: |
+          set -eu
+          node tests/build-phase547-browser.cjs
+          node tests/build-phase546-browser.cjs
+          node tests/build-phase545-browser.cjs
+          node tests/build-phase544-browser.cjs
+          node tests/build-phase543-browser.cjs
+          node tests/build-phase54-browser.cjs
+          node tests/build-phase53-browser-fixture.cjs
+          python3 -m http.server 8765 --bind 127.0.0.1 >/tmp/fv542b-http.log 2>&1 &
+          server=$!
+          trap 'kill "$server" || true' EXIT
+          for i in 1 2 3 4 5; do curl -fsS http://127.0.0.1:8765/tests/phase54-calendar-fixture.generated.html >/dev/null && break; sleep 1; done
+          for fixture in phase547-feed-fixture.generated.html phase546-production-fixture.generated.html phase545-acq-fixture.generated.html phase544-egg-fixture.generated.html phase543-trade-fixture.generated.html phase54-calendar-fixture.generated.html phase53-browser-fixture.generated.html; do
+            for size in 1280,900 390,844; do
+              profile=$(mktemp -d)
+              timeout 45s google-chrome --headless --no-sandbox --disable-dev-shm-usage --disable-background-networking --user-data-dir="$profile" --window-size="$size" --virtual-time-budget=20000 --dump-dom "http://127.0.0.1:8765/tests/$fixture" >/tmp/fv542b-dom.html 2>/tmp/fv542b-chrome.log
+              python3 -c 'import re,sys; h=open("/tmp/fv542b-dom.html").read(); m=re.search(r"<pre id=\"qa-result\"[^>]*>.*?</pre>",h,re.S); print(m.group(0) if m else "No QA result"); sys.exit(0 if m and "data-qa-result=\"pass\"" in h else 1)'
+              rm -rf "$profile"
+            done
+          done
+      - name: Save tested integration on exact dev branch
+        if: github.ref == 'refs/heads/phase547-feed-dev'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add index.html service-worker.js
+          git commit -m "Integrate validated feed center into BETA development branch"
+          git push origin HEAD:refs/heads/phase547-feed-dev
