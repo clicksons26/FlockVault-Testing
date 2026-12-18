@@ -2,7 +2,7 @@
 'use strict';
 // Navigation only. Every actual save, validation and permission check remains in the original module.
 const actions=[
- ['egg','Daily care','Collect eggs (breeding pair)','fvBreedingPanel','fv414Pair','Actual daily collection for a registered breeding pair or group.'],
+ ['egg','Daily care','Collect eggs','fvBreedingPanel','fv414Pair','Actual daily collection for a registered breeding pair or group.'],
  ['chores','Daily care','Daily chore checklist','fvChoresPanel','fchDate','Mark completed chores in the existing checklist.'],
  ['feed-use','Daily care','Log feed used','financePanel','fv444Purchase','Choose the purchase and pen; record pounds actually used.'],
  ['health','Daily care','Health or treatment','fv548HealthPanel','fv548Bird','Record an actual symptom, injury, observation or treatment.'],
@@ -33,14 +33,21 @@ function init(getBridge){
  const current=()=>{const b=getBridge();return signed&&b?.manager===true&&b?.ctx?.farm_id&&b?.me?.id?String(b.ctx.farm_id)+'|'+String(b.me.id):'';};
  const active=()=>!!scope&&scope===current();
  const say=s=>{message.textContent=s;};
+ function destination(a){
+  // LIVE's Phase 48.3 layout moves the original egg fields into its own page at runtime.
+  const anchor=a.anchor?$(a.anchor):null,eggPage=$('fv483EggPage');
+  return (a.id==='egg'||a.id==='offline-eggs')&&anchor&&eggPage?.contains(anchor)?eggPage:$(a.panel);
+ }
  function move(a){
   if(!active())return false;
-  const dest=$(a.panel),anchor=a.anchor?$(a.anchor):dest;
+  const dest=destination(a),anchor=a.anchor?$(a.anchor):dest;
   if(!dest||!anchor||!dest.contains(anchor)||typeof root.fv46Navigate!=='function'){
    say('This shortcut is unavailable. Use the regular farm menu.');return false;
   }
   const session=scope;
-  root.fv46Navigate(a.panel);
+  root.fv46Navigate(dest.id);
+  if(!active()||scope!==session)return true;
+  if(a.id==='offline-eggs'){const disclosure=anchor.closest('details');if(disclosure&&dest.contains(disclosure))disclosure.open=true;}
   // The original navigator toggles panel visibility synchronously. Check the current scope again before touching the destination.
   if(!active()||scope!==session||!dest.getClientRects().length)return true;
    const target=anchor.getClientRects().length?(anchor.closest('label')||anchor):dest;
@@ -61,7 +68,7 @@ function init(getBridge){
  function makeButton(parent,a,compact=false){
   const button=root.document.createElement('button');button.type='button';button.dataset.fv551Action=a.id;button.className='fv551-action secondary';
   const label=root.document.createElement('strong');label.textContent=a.label;button.append(label);
-  if(!compact){const d=root.document.createElement('small');d.textContent=a.detail;button.append(d);}
+  if(!compact){const d=root.document.createElement('small');d.textContent=a.id==='egg'&&destination(a)?.id==='fv483EggPage'&&$('fv484Breed')?'Record actual eggs collected from a pen or breeding pair.':a.detail;button.append(d);}
   button.onclick=()=>move(a);parent.append(button);
  }
  function render(){

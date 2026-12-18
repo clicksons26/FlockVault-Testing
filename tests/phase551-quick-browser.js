@@ -15,13 +15,15 @@
   $('fv551Search').value='';$('fv551Search').dispatchEvent(new Event('input'));
   const value=$('sType').value;
   for(const a of __quickExpected){
-   const panel=$(a.panel),anchor=a.anchor?$(a.anchor):panel;
+   const split=$('fv483EggPage'),isEgg=a.id==='egg'||a.id==='offline-eggs';
+   const panel=isEgg&&split?.contains($(a.anchor))?split:$(a.panel),anchor=a.anchor?$(a.anchor):panel;
    assert(panel&&anchor&&panel.contains(anchor),'Wrong source form: '+a.id);
    $('fv551Nav').click();assert(btn(a.id),'Missing shortcut '+a.id);
    btn(a.id).click();
    assert(!panel.classList.contains('fv46off'),'Wrong destination: '+a.id);
    assert($('fv551QuickPanel').classList.contains('fv46off'),'Quick panel did not close');
    await delay(45);
+   if(isEgg){assert(scrolled&&scrolled.contains(anchor),'Egg shortcut did not land at original field: '+a.id);if(a.id==='offline-eggs'&&anchor.closest('details'))assert(anchor.closest('details').open,'Offline queue stayed collapsed');}
   }
   $('fv551Nav').click();btn('sales').click();await delay(80);
   assert(scrolled&&scrolled.contains($('sType')),'Did not land at original sale form (last '+(scrolled?.id||scrolled?.tagName||'none')+', panel '+getComputedStyle($('salesPanel')).display+', input '+getComputedStyle($('sType')).display+')');
@@ -32,6 +34,6 @@
   window.__qaBridge={ctx:{farm_id:'new',role:'owner'},me:{id:'newUser'},manager:true};await delay(500);
   assert(!$('fv551Nav').hidden,'Next owner session failed');$('fv551Nav').click();assert($('fv551Search').value==='','Search was not reset on new farm');
   window.__qaBridge=null;await delay(500);assert($('fv551Nav').hidden&&$('fv551QuickPanel').hidden&&$('fv551Dashboard').hidden,'Sign-out did not clear shortcut access');
-  $('qa-result').textContent='PASS: actual navigation, '+__quickExpected.length+' source forms, dashboard shortcuts, search, direct form landing, no save or input changes, role/session protection';document.body.dataset.qaResult='pass';
+  $('qa-result').textContent='PASS: '+($('fv483EggPage')?'split egg page':'original egg page')+'; actual navigation, '+__quickExpected.length+' source forms, dashboard shortcuts, search, direct form landing, no save or input changes, role/session protection';document.body.dataset.qaResult='pass';
  }catch(e){$('qa-result').textContent='FAIL: '+e.stack;document.body.dataset.qaResult='fail';}
 })();
