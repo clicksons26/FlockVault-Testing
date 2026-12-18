@@ -1,0 +1,6 @@
+const fs=require('node:fs'),assert=require('node:assert/strict'),{actions}=require('../quick-log.js');
+const html=fs.readFileSync('index.html','utf8'),nav=html.match(/<script id="fv46script">([\s\S]*?)<\/script>/)?.[1];
+assert(nav&&nav.includes('fvInitQuickLog?.(bridge)'));assert(html.includes("['fv551QuickPanel','Quick log']"));
+const stripped=html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,'').replace(/<\/body>\s*<\/html>\s*$/i,'');
+for(const a of actions){assert(stripped.includes('id="'+a.panel+'"'),a.panel);if(a.anchor)assert(stripped.includes('id="'+a.anchor+'"'),a.anchor);}
+fs.writeFileSync('tests/phase551-quick-fixture.generated.html',stripped+'<pre id="qa-result">Running</pre><script>window.__quickExpected='+JSON.stringify(actions)+';</script><script src="../quick-log.js"></script><script>window.__qaBridge={ctx:{farm_id:"farm",role:"owner"},me:{id:"user"},manager:true};window.__fvBreedingResultsBridge=()=>window.__qaBridge;document.getElementById("viewer").classList.remove("hidden");for(const id of new Set(__quickExpected.map(a=>a.panel).concat(["commandCenter","careManager","receiptManager"])))document.getElementById(id)?.classList.remove("hidden");</script><script>'+nav+'</script><script src="phase551-quick-browser.js"></script></body></html>');

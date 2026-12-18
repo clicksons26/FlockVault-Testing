@@ -1,0 +1,20 @@
+<section class="panel fv46off" id="fv551QuickPanel" hidden>
+ <style>
+ #fv551QuickPanel[hidden],#fv551Dashboard[hidden],#fv551Nav[hidden]{display:none!important}
+ .fv551-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:8px}
+ .fv551-category{margin-top:18px}
+ .fv551-action{display:flex;flex-direction:column;align-items:flex-start;text-align:left;gap:5px;padding:12px;min-height:52px;white-space:normal;width:100%;overflow-wrap:anywhere}
+ .fv551-action small{font-weight:normal;line-height:1.35}
+ #fv551Search{max-width:100%;width:100%;box-sizing:border-box}
+ #fv551Dashboard .fv551-grid{margin-bottom:10px}
+ #fv551Dashboard button{min-height:44px}
+ #fv551Nav{font-weight:bold;min-height:44px}
+ @media(max-width:620px){.fv551-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.fv551-action{padding:10px}}
+ @media(max-width:340px){.fv551-grid{grid-template-columns:1fr}}
+ </style>
+ <h2>✍️ Quick Log · Phase 55.1</h2>
+ <p class="muted">Choose an activity to jump directly to its existing entry form. Review and save it there. Log only actual farm activity.</p>
+ <label>Find an activity<input id="fv551Search" type="search" placeholder="Eggs, feed, hatch, sale…" autocomplete="off"></label>
+ <p class="muted" id="fv551Status" role="status" aria-live="polite"></p>
+ <div id="fv551Actions"></div>
+</section>
