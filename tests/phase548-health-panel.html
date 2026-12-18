@@ -1,0 +1,62 @@
+<section class="panel fv46off" id="fv548HealthPanel" hidden>
+ <style>
+ #fv548HealthPanel[hidden],#fv548HealthPanel [hidden]{display:none!important}
+ #fv548HealthPanel .fv548-controls{display:flex;flex-wrap:wrap;align-items:end;gap:10px}
+ #fv548HealthPanel .fv548-controls label,#fv548HealthPanel .fv548-controls button{flex:1 1 150px;min-width:0}
+ #fv548HealthPanel button{min-height:42px}
+ #fv548HealthPanel .fv548-metrics,#fv548HealthPanel .fv548-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:10px}
+ #fv548HealthPanel .fv548-form label{min-width:0}
+ #fv548HealthPanel .fv548-form input,#fv548HealthPanel .fv548-form select,#fv548HealthPanel .fv548-form textarea{width:100%;max-width:100%;box-sizing:border-box}
+ #fv548HealthPanel .fv548-wide{grid-column:1/-1}
+ #fv548HealthPanel .fv548-metric{padding:12px;border:1px solid #a9baa7;border-radius:8px;min-width:0;overflow-wrap:anywhere}
+ #fv548HealthPanel .fv548-metric span,#fv548HealthPanel .fv548-metric small{display:block}
+ #fv548HealthPanel .fv548-metric strong{display:block;font-size:1.4rem;margin:5px 0}
+ #fv548HealthPanel .fv548-scroll{max-width:100%;overflow:auto}
+ #fv548HealthPanel table{width:100%;border-collapse:collapse;min-width:520px}
+ #fv548HealthPanel td,#fv548HealthPanel th{text-align:left;padding:8px;border-bottom:1px solid #9eae9c;overflow-wrap:anywhere;max-width:360px;white-space:normal}
+ </style>
+ <h2>🩺 Farm Health &amp; Treatment · Phase 54.8</h2>
+ <p class="muted">Owner/manager view. Record actual bird observations and treatments, review saved follow-ups and scheduled reminders. FlockVault does not prescribe, verify doses, or determine whether eggs or meat are safe.</p>
+ <div class="fv548-controls"><button type="button" id="fv548Refresh">Refresh health records</button><button type="button" id="fv548Calendar">Treatment calendar &amp; completion</button><button type="button" id="fv548Supplies">Medication &amp; supplies</button><button type="button" id="fv548CSV" disabled class="secondary">Export health CSV</button></div>
+ <p id="fv548Status" role="status" aria-live="polite">Refresh to load your registered birds and health records.</p>
+ <div class="card">
+  <h3>Log actual health or treatment</h3>
+  <div class="fv548-form">
+   <label>Registered bird<select id="fv548Bird"><option value="">Choose a registered bird</option></select></label>
+   <label>Observation / treatment date<input type="date" id="fv548Date"></label>
+   <label>Entry type<select id="fv548Type"><option>Illness / symptoms</option><option>Injury</option><option>Medication / treatment</option><option>Routine health check</option><option>Parasite check</option><option>Quarantine</option><option>Other</option></select></label>
+   <label>Recorded status<select id="fv548State"><option>Ongoing</option><option>Monitoring</option><option>Resolved</option></select></label>
+   <label class="fv548-wide">Observations / symptoms<textarea id="fv548Details" maxlength="1500" rows="3"></textarea></label>
+   <label>Actual treatment or medication (optional)<input id="fv548Treatment" maxlength="300"></label>
+   <label>Documented dose / route (optional)<input id="fv548Dose" maxlength="200"></label>
+   <label>Actual treatment start (optional)<input type="date" id="fv548Start"></label>
+   <label>Actual treatment end (optional)<input type="date" id="fv548End"></label>
+   <label>Follow-up date (optional)<input type="date" id="fv548Followup"></label>
+  </div>
+  <h4>Egg / meat withdrawal review (optional)</h4>
+  <p class="muted">Enter only the instructions and review dates you have verified with the appropriate product label or veterinarian. No dates are calculated or prefilled. Passing a date never clears eggs or meat for consumption or sale.</p>
+  <div class="fv548-form">
+   <label class="fv548-wide">Recorded withdrawal instructions<textarea id="fv548Withdrawal" maxlength="500" rows="2"></textarea></label>
+   <label>Egg review date<input type="date" id="fv548EggReview"></label>
+   <label>Meat review date<input type="date" id="fv548MeatReview"></label>
+   <label class="fv548-wide">Verified label / veterinary source (required for review dates)<input id="fv548Source" maxlength="300"></label>
+  </div>
+  <p><label><input type="checkbox" id="fv548Confirmed"> This is an actual farm health record, not a practice entry.</label></p>
+  <button type="button" id="fv548Save" disabled>Save actual health entry</button>
+  <p id="fv548SaveStatus" role="status" aria-live="polite"></p>
+ </div>
+ <div id="fv548Report" hidden>
+  <div id="fv548Metrics" class="fv548-metrics"></div>
+  <div class="fv548-controls">
+   <label>Reminder window<select id="fv548Horizon"><option value="7">Next 7 days</option><option value="14" selected>Next 14 days</option><option value="30">Next 30 days</option></select></label>
+   <label>Show bird<select id="fv548Filter"><option value="">All birds</option></select></label>
+   <label>Search health history<input id="fv548Search" type="search" placeholder="Bird, treatment, observations"></label>
+  </div>
+  <div class="card"><h3>Withdrawal review</h3><p class="muted">Review past and future dates and notes. Nothing is automatically marked safe, and no withdrawal status is inferred from medication names or missing records. Verify egg and meat instructions before use or sale.</p><div class="fv548-scroll"><table><thead><tr><th>Bird</th><th>Product</th><th>Owner-entered review date</th><th>Recorded instructions</th><th>Source</th><th>Review status</th></tr></thead><tbody id="fv548WithdrawalRows"></tbody></table></div></div>
+  <div class="card"><h3>Scheduled treatment reminders</h3><p class="muted">Use the treatment calendar to schedule or confirm treatment actually performed. Completion is a recorded task confirmation, not evidence of recovery.</p><div class="fv548-scroll"><table><thead><tr><th>Due date</th><th>Bird</th><th>Reminder</th><th>Notes</th><th>Recorded status</th></tr></thead><tbody id="fv548Reminders"></tbody></table></div></div>
+  <div class="card"><h3>Health follow-ups</h3><div class="fv548-scroll"><table><thead><tr><th>Date</th><th>Bird</th><th>Health entry</th><th>Status</th><th>Reminder link</th></tr></thead><tbody id="fv548Followups"></tbody></table></div></div>
+  <div class="card"><h3>Health history</h3><p id="fv548Shown" class="muted"></p><div class="fv548-scroll"><table><thead><tr><th>Date</th><th>Bird</th><th>Type</th><th>Recorded status</th><th>Observations</th><th>Documented treatment</th><th>Actual dates</th><th>Follow-up</th><th>Record quality</th></tr></thead><tbody id="fv548History"></tbody></table></div></div>
+  <div class="card"><h3>Recorded medication &amp; supply expirations</h3><div class="fv548-scroll"><table><thead><tr><th>Recorded date</th><th>Supply</th><th>Alert</th></tr></thead><tbody id="fv548Expirations"></tbody></table></div></div>
+  <div class="card"><h3>Data quality</h3><p id="fv548Quality"></p><p class="muted">Review original records when information is missing or invalid. Reminders are in-app only. BETA testers should only log actual farm activity.</p></div>
+ </div>
+</section>
