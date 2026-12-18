@@ -1,0 +1,3 @@
+const fs=require('node:fs'),assert=require('node:assert/strict');
+const html=fs.readFileSync('index.html','utf8'),panel=html.match(/<section class="panel fv46off" id="fv547FeedPanel"[\s\S]*?<\/section>/)?.[0];assert(panel);assert(html.includes("['fv547FeedPanel','Feed inventory']"));assert(html.includes('fvFeedCenter?.sync()'));
+fs.writeFileSync('tests/phase547-feed-fixture.generated.html','<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><meta charset="utf-8"><style>.card{padding:10px;overflow-wrap:anywhere}input,button,select{max-width:100%}</style>'+panel+'<pre id="qa-result">Running</pre><script src="../feed-center.js"></script><script src="phase547-feed-browser.js"></script>');

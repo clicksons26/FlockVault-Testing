@@ -1,0 +1,51 @@
+<section class="panel fv46off" id="fv547FeedPanel" hidden>
+ <style>
+ #fv547FeedPanel[hidden],#fv547FeedPanel [hidden]{display:none!important}
+ #fv547FeedPanel .fv547-controls{display:flex;flex-wrap:wrap;align-items:end;gap:10px}
+ #fv547FeedPanel .fv547-controls label,#fv547FeedPanel .fv547-controls button{flex:1 1 150px;min-width:0}
+ #fv547FeedPanel .fv547-controls button{min-height:42px}
+ #fv547FeedPanel .fv547-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:10px}
+ #fv547FeedPanel .fv547-metric{padding:12px;border:1px solid #a9baa7;border-radius:8px;min-width:0;overflow-wrap:anywhere}
+ #fv547FeedPanel .fv547-metric span,#fv547FeedPanel .fv547-metric small{display:block}
+ #fv547FeedPanel .fv547-metric strong{font-size:1.4rem;display:block;margin:5px 0;color:inherit}
+ #fv547FeedPanel .fv547-scroll{max-width:100%;overflow:auto}
+ #fv547FeedPanel table{width:100%;border-collapse:collapse;min-width:520px}
+ #fv547FeedPanel td,#fv547FeedPanel th{text-align:left;padding:8px;border-bottom:1px solid #9eae9c;overflow-wrap:anywhere}
+ </style>
+ <h2>🌾 Feed inventory &amp; consumption · Phase 54.7</h2>
+ <p class="muted">Owner/manager only. Estimates use the same saved feed purchases and pen allocations as Production &amp; Profitability. Record actual purchases and pounds used in the existing feed ledger.</p>
+ <div class="fv547-controls">
+  <button type="button" id="fv547Log">Record purchase or feed usage</button>
+  <button type="button" id="fv547Refresh">Refresh feed records</button>
+  <button type="button" id="fv547CSV" class="secondary" disabled>Export CSV</button>
+ </div>
+ <p id="fv547Status" role="status" aria-live="polite">Refresh to load feed records.</p>
+ <div class="fv547-controls">
+  <label>Usage period<select id="fv547Days"><option value="7">Last 7 days</option><option value="14">Last 14 days</option><option value="30" selected>Last 30 days</option><option value="60">Last 60 days</option></select></label>
+  <label>Low stock at (lb per feed)<input type="number" id="fv547LowLb" min="0" step="any" value="10"></label>
+  <label>Low stock at (estimated days)<input type="number" id="fv547LowDays" min="0" step="any" value="3"></label>
+ </div>
+ <div id="fv547Report" hidden>
+  <p class="muted" id="fv547Period"></p>
+  <div id="fv547Metrics" class="fv547-metrics"></div>
+  <div class="card">
+   <h3>Feed stock and low-stock warnings</h3>
+   <div class="fv547-scroll"><table><thead><tr><th>Feed</th><th>Purchased</th><th>Allocated</th><th>Estimated on hand</th><th>Logged daily average</th><th>Estimated days left</th><th>Usage coverage</th><th>Warning</th></tr></thead><tbody id="fv547Stocks"></tbody></table></div>
+   <p class="muted">Feed names are grouped by exact name, ignoring case and extra spaces. Days left are estimated only when purchase history covers the chosen period, at least two usage days are logged and one is within the last seven days. Missing records may overstate stock or time remaining. Low-stock thresholds are adjustable for this view; warnings are not push notifications.</p>
+   <h4>Compare with a physical count (optional)</h4>
+   <div class="fv547-controls"><label>Feed<select id="fv547PhysicalFeed"><option value="">Choose a feed</option></select></label><label>Actual pounds on hand<input type="number" id="fv547Physical" min="0" step="any" placeholder="Weigh or count actual feed"></label></div>
+   <p id="fv547PhysicalResult" role="status"></p>
+   <p class="muted">Comparison only. It does not save a count, adjust inventory, or change accounting records.</p>
+  </div>
+  <div class="card">
+   <h3>Feed usage and cost by pen</h3>
+   <div class="fv547-scroll"><table><thead><tr><th>Pen / run</th><th>Logged pounds</th><th>Priced pounds</th><th>Known feed cost</th><th>Unpriced entries</th></tr></thead><tbody id="fv547Pens"></tbody></table></div>
+   <p class="muted">Costs come from the linked purchase price. They are operational estimates, not additional cash expenses or pen profit. Existing pen labels are retained; renamed pens are not silently merged.</p>
+  </div>
+  <div class="card">
+   <h3>Feed purchase history</h3>
+   <div class="fv547-scroll"><table><thead><tr><th>Date</th><th>Feed</th><th>Purchased</th><th>Allocated</th><th>Estimated left</th><th>Purchase value</th><th>Cost / lb</th><th>Record status</th></tr></thead><tbody id="fv547History"></tbody></table></div>
+  </div>
+  <div class="card"><h3>Data quality</h3><p id="fv547Quality"></p><p class="muted">Unknown balances are shown as a dash when linked usage is invalid or purchases are overallocated. Unlinked usage makes farm stock unreliable. Review the original records; this report changes nothing.</p></div>
+ </div>
+</section>
