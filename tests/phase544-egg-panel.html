@@ -1,0 +1,32 @@
+<section class="panel fv46off" id="fv544EggPanel" hidden>
+ <h2>🥚 Egg Inventory</h2>
+ <p class="muted">Owner/manager only. Available whole eggs across your farm, starting from a real physical count. Eggs already in incubators or under broody hens are not available stock.</p>
+ <button type="button" id="fv544Refresh">Refresh egg inventory</button>
+ <p id="fv544Status" role="status" aria-live="polite">Loading inventory…</p>
+ <div id="fv544Summary" hidden class="card">
+  <h3>Available eggs</h3><p id="fv544Balance" style="font-size:2rem;font-weight:700"></p>
+  <p id="fv544Totals"></p><p id="fv544Warning" role="status"></p>
+ </div>
+ <div class="card">
+  <h3 id="fv544CountTitle">Start with a physical count</h3>
+  <p id="fv544CountHelp">Count only eggs actually on hand. Earlier records are already reflected in this count and will not be added again.</p>
+  <label>Whole eggs on hand <input id="fv544CountQty" type="number" min="0" max="1000000" step="1" inputmode="numeric"></label>
+  <label>Reason (required for recounts) <input id="fv544CountReason" maxlength="300" placeholder="e.g. Saturday physical count"></label>
+  <button type="button" id="fv544CountSave" disabled>Save physical count</button>
+ </div>
+ <div id="fv544Movements" class="card" hidden>
+  <h3>Log an unrecorded egg movement</h3>
+  <p class="muted">Already logged a sale, trade, breeding-pair collection or incubator batch? Don't enter it again. Use this for eggs not recorded elsewhere, household use, spoilage, gifts, or broody nests.</p>
+  <label>Movement <select id="fv544Direction"><option value="in">Add eggs</option><option value="out">Remove eggs</option></select></label>
+  <label>Whole eggs <input id="fv544MoveQty" type="number" min="1" max="1000000" step="1" inputmode="numeric"></label>
+  <label>Date <input id="fv544MoveDate" type="date"></label>
+  <label>Reason <input id="fv544MoveReason" maxlength="300" placeholder="e.g. Eggs used at home"></label>
+  <button type="button" id="fv544MoveSave">Save egg movement</button>
+ </div>
+ <div id="fv544History" class="card" hidden>
+  <h3>Movements since your count</h3>
+  <p class="muted">Review backdated or uncertain records before counting them. Archived incubation batches do not return eggs to stock. Reference breeding plans are not added automatically. Voiding a movement corrects the ledger only; recount if the eggs were not physically returned.</p>
+  <label>Show <select id="fv544Filter"><option value="all">All movements</option><option value="review">Needs review</option><option value="include">Counted</option><option value="exclude">Excluded or voided</option></select></label>
+  <div id="fv544Rows"></div>
+ </div>
+</section>
