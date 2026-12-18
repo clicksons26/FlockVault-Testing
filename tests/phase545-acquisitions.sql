@@ -1,0 +1,51 @@
+-- Disposable synthetic test only; rollback all rows.
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims','{"sub":"00000000-0000-4000-8000-000000000011","role":"authenticated"}',true);
+do $$
+declare f uuid:='00000000-0000-4000-8000-000000000001'; other_f uuid:='00000000-0000-4000-8000-000000000002';a uuid:=gen_random_uuid();b uuid:=gen_random_uuid();g uuid:=gen_random_uuid();s uuid:=gen_random_uuid(); receipt uuid; supply uuid;anchor uuid:=gen_random_uuid();d jsonb;got jsonb;e uuid;
+begin
+ insert into public.farm_records(farm_id,record_type,payload) values(f,'expense',jsonb_build_object('receipt_vault',true,'purchase_date',current_date,'amount_cents',1000,'vendor','QA receipt')) returning id into receipt;
+ d:=jsonb_build_object('kind','purchase','category','eggs','date',current_date,'description','QA eggs','source','QA seller','quantity',12,'amount_cents',600,'inventory_mode','stock','receipt_id',receipt);
+ perform public.fv545_acq_action(f,'create',a,d);
+ if public.fv545_acq_action(f,'create',a,d)->>'unchanged'<>'true' then raise exception 'Retry not idempotent';end if;
+ select (payload->>'egg_id')::uuid into e from public.farm_records where id=a;
+ if not exists(select 1 from public.farm_records where id=e and payload->>'fv545_acquired_eggs'=a::text and payload->>'eggs'='12') then raise exception 'Egg source missing';end if;
+ perform public.fv544_egg_stock_action(f,'count',anchor,jsonb_build_object('date',current_date,'quantity',20,'expected_anchor',null));
+ if public.fv544_egg_stock_snapshot(f)->>'balance'<>'20' then raise exception 'Pre-count acquired eggs counted twice';end if;
+ d:=d||jsonb_build_object('quantity',4,'amount_cents',400);
+ perform public.fv545_acq_action(f,'create',b,d);
+ if public.fv544_egg_stock_snapshot(f)->>'balance'<>'24' then raise exception 'Acquired eggs not added once';end if;
+ begin perform public.fv545_acq_action(f,'create',gen_random_uuid(),d);raise exception 'Receipt overallocated';exception when raise_exception then if sqlerrm='Receipt overallocated' then raise;end if;end;
+ begin update public.farm_records set payload=payload||'{"amount_cents":1}' where id=receipt;raise exception 'Receipt protection failed';exception when raise_exception then if sqlerrm='Receipt protection failed' then raise;end if;end;
+ perform public.fv545_acq_action(f,'void',b,'{"reason":"QA correction"}');
+ if public.fv544_egg_stock_snapshot(f)->>'balance'<>'20' then raise exception 'Voided egg acquisition still counted';end if;
+ d:=jsonb_build_object('kind','gift','category','bird','date',current_date,'description','QA birds','source','QA gift','quantity',2,'amount_cents',0,'inventory_mode','register','tag','QA-ACQ','breed','Silkie','species','Chicken','sex','Unknown');
+ perform public.fv545_acq_action(f,'create',g,d);
+ if (select count(*) from public.farm_records where farm_id=f and record_type='bird' and payload->>'id' in ('QA-ACQ-001','QA-ACQ-002'))<>2 then raise exception 'Bird registration failed';end if;
+ begin perform public.fv545_acq_action(f,'create',gen_random_uuid(),d);raise exception 'Duplicate bird tags accepted';exception when raise_exception then if sqlerrm='Duplicate bird tags accepted' then raise;end if;end;
+ begin perform public.fv545_acq_action(f,'void',g,'{"reason":"QA"}');raise exception 'Unsafe reversal accepted';exception when raise_exception then if sqlerrm='Unsafe reversal accepted' then raise;end if;end;
+ d:=jsonb_build_object('kind','purchase','category','supplies','date',current_date,'description','QA feed','source','QA supplier','quantity',5.5,'amount_cents',100,'inventory_mode','new_supply','unit','lb','supply_category','Feed');
+ perform public.fv545_acq_action(f,'create',s,d);
+ select (payload->>'supply_id')::uuid into supply from public.farm_records where id=s;
+ if (select (payload->>'quantity')::numeric from public.farm_records where id=supply)<>5.5 then raise exception 'Supply creation failed';end if;
+ perform public.fv545_acq_action(f,'create',gen_random_uuid(),d||jsonb_build_object('quantity',2,'inventory_mode','existing_supply','supply_id',supply));
+ if (select (payload->>'quantity')::numeric from public.farm_records where id=supply)<>7.5 then raise exception 'Supply increment failed';end if;
+ perform public.fv545_acq_action(f,'link_receipt',s,jsonb_build_object('receipt_id',receipt));
+ if (select payload->>'receipt_id' from public.farm_records where id=s)<>receipt::text then raise exception 'Receipt link failed';end if;
+ got:=public.fv545_acq_snapshot(f);
+ if jsonb_array_length(got->'acquisitions')<>5 then raise exception 'Acquisition snapshot invalid: %',got;end if;
+ if not exists(select 1 from jsonb_array_elements(got->'receipts') v where v->>'id'=receipt::text and v->>'remaining'='300') then raise exception 'Receipt allocation incorrect';end if;
+ begin perform public.fv545_acq_snapshot(other_f);raise exception 'Cross-farm read accepted';exception when insufficient_privilege then null;end;
+ begin perform public.fv545_acq_action(other_f,'create',gen_random_uuid(),d);raise exception 'Cross-farm write accepted';exception when insufficient_privilege then null;end;
+ begin update public.farm_records set payload=payload||'{"amount_cents":999}' where id=s;raise exception 'Direct acquisition edit allowed';exception when raise_exception then if sqlerrm='Direct acquisition edit allowed' then raise;end if;end;
+ begin insert into public.farm_records(farm_id,record_type,payload) values(f,'hatch','{"fv545_acquired_eggs":"fake","eggs":99}');raise exception 'Forged egg source allowed';exception when raise_exception then if sqlerrm='Forged egg source allowed' then raise;end if;end;
+end $$;
+select set_config('request.jwt.claims','{"sub":"00000000-0000-4000-8000-000000000013","role":"authenticated"}',true);
+do $$ begin
+ begin perform public.fv545_acq_snapshot('00000000-0000-4000-8000-000000000001');raise exception 'Member read allowed';exception when insufficient_privilege then null;end;
+ begin perform public.fv545_acq_action('00000000-0000-4000-8000-000000000001','create',gen_random_uuid(),'{}');raise exception 'Member write allowed';exception when insufficient_privilege then null;end;
+end $$;
+reset role;
+do $$begin if has_function_privilege('anon','public.fv545_acq_snapshot(uuid)','EXECUTE') or has_function_privilege('anon','public.fv545_acq_action(uuid,text,uuid,jsonb)','EXECUTE') then raise exception 'Anonymous privilege present';end if;end$$;
+rollback;

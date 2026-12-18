@@ -1,0 +1,38 @@
+<section class="panel fv46off" id="fv545AcquisitionPanel" hidden>
+ <h2>📥 Farm Acquisitions</h2>
+ <p class="muted">Owner/manager only. Record actual purchases and gifts. Incoming trades are listed below from Farm Trades &amp; Bartering; don't log them again here.</p>
+ <button type="button" id="fv545Refresh">Refresh acquisitions</button><p id="fv545Status" role="status" aria-live="polite">Refresh to load.</p>
+ <div class="card">
+  <h3>Record items received</h3>
+  <label>Acquisition type<select id="fv545Kind"><option value="purchase">Purchase</option><option value="gift">Gift / received free</option></select></label>
+  <label>Acquisition date (purchase or gift date)<input id="fv545Date" type="date"></label>
+  <label>Source / seller<input id="fv545Source" maxlength="120" placeholder="Farm, person, or store"></label>
+  <label>Category<select id="fv545Category"><option value="bird">Birds</option><option value="eggs">Eggs</option><option value="equipment">Equipment</option><option value="supplies">Supplies / feed</option><option value="other">Other</option></select></label>
+  <label>Item / description<input id="fv545Description" maxlength="160" placeholder="What did you receive?"></label>
+  <label>Quantity<input id="fv545Quantity" type="number" min="1" max="1000000" step="1" inputmode="decimal"></label>
+  <div id="fv545CostBox"><label>Actual total paid (USD)<input id="fv545Cost" type="number" min="0.01" step="0.01" inputmode="decimal"></label>
+   <label>Receipt already in Receipt Vault?<select id="fv545Receipt"><option value="">No — count payment as an acquisition expense</option></select></label>
+   <p class="muted">Select the matching saved receipt when available. Multiple items may share a receipt up to its total. You may link a receipt later from the history.</p>
+  </div>
+  <label>Inventory action<select id="fv545Mode"><option value="none">Log receipt only — stock already recorded or no stock update</option></select></label>
+  <p id="fv545Effect" class="muted"></p>
+  <div id="fv545BirdBox" hidden>
+   <label>Bird ID / tag prefix<input id="fv545Tag" maxlength="65" placeholder="Your actual bird ID or prefix"></label>
+   <p id="fv545TagPreview" class="muted"></p>
+   <label>Species<select id="fv545Species"><option>Chicken</option><option>Duck</option><option>Goose</option><option>Turkey</option><option>Other</option></select></label>
+   <label>Breed<input id="fv545Breed" maxlength="100"></label><label>Sex<select id="fv545Sex"><option>Unknown</option><option>Hen/Female</option><option>Roo/Male</option></select></label>
+   <label>Individual name (optional; single bird only)<input id="fv545BirdName" maxlength="100"></label>
+   <p class="muted">New birds are active and unassigned. Assign existing pens afterward. Do not register birds already in your flock.</p>
+  </div>
+  <div id="fv545NewSupplyBox" hidden>
+   <label>Supply category<select id="fv545SupplyCategory"><option>Equipment</option><option>Feed</option><option>Medication</option><option>Bedding</option><option>Incubation supplies</option><option>Cleaning</option><option>Other</option></select></label>
+   <label>Unit<input id="fv545Unit" maxlength="30" placeholder="units, bags, lb"></label>
+   <label>Location (optional)<input id="fv545Location" maxlength="100"></label>
+  </div>
+  <div id="fv545ExistingSupplyBox" hidden><label>Existing supply item<select id="fv545Supply"><option value="">Select inventory item</option></select></label><p class="muted">Quantity will be added to the selected item's existing quantity using its current unit.</p></div>
+  <label>Notes (optional)<textarea id="fv545Notes" maxlength="500" rows="2"></textarea></label>
+  <button type="button" id="fv545Save" disabled>Save completed acquisition</button>
+ </div>
+ <div class="card"><h3>Recent purchases &amp; gifts</h3><p class="muted">Up to 500 recent acquisitions. Void only incorrect records; linked bird or supply inventory needs reviewed correction.</p><div id="fv545Rows"></div></div>
+ <div class="card"><h3>Incoming trades (read-only)</h3><p class="muted">Trades already recorded in Farm Trades &amp; Bartering. Cash and received eggs are handled there.</p><div id="fv545Trades"></div></div>
+</section>
