@@ -24,7 +24,7 @@
    await delay(45);
   }
   $('fv551Nav').click();btn('sales').click();await delay(80);
-  assert(scrolled&&scrolled.contains($('sType')),'Did not land at original sale form');
+  assert(scrolled&&scrolled.contains($('sType')),'Did not land at original sale form (last '+(scrolled?.id||scrolled?.tagName||'none')+', panel '+getComputedStyle($('salesPanel')).display+', input '+getComputedStyle($('sType')).display+')');
   assert($('sType').value===value&&writes===0,'A shortcut edited or saved a record');
   $('fv551Nav').click();const previous=btn('sales');window.__qaBridge.manager=false;window.__qaBridge.ctx.role='member';await delay(500);
   assert($('fv551Nav').hidden&&$('fv551QuickPanel').hidden&&$('fv551Dashboard').hidden,'Member shortcuts exposed');

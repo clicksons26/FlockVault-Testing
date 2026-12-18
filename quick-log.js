@@ -41,11 +41,10 @@ function init(getBridge){
   }
   const session=scope;
   root.fv46Navigate(a.panel);
-  // Layout after the original navigation has opened the module; never invoke its save handlers.
-  root.requestAnimationFrame(()=>{
-   if(!active()||scope!==session||!dest.getClientRects().length)return;
+  // The original navigator toggles panel visibility synchronously. Check the current scope again before touching the destination.
+  if(!active()||scope!==session||!dest.getClientRects().length)return true;
    const target=anchor.getClientRects().length?(anchor.closest('label')||anchor):dest;
-   if(!target.getClientRects().length)return;
+   if(!target.getClientRects().length)return true;
    const menu=$('fv46nav'),m=menu?.getBoundingClientRect(),t=target.getBoundingClientRect();
    const overlap=m&&m.width>0&&m.left<t.right&&m.right>t.left;
    const margin=target.style.scrollMarginTop;
@@ -56,7 +55,6 @@ function init(getBridge){
    target.scrollIntoView({block:'start',behavior:'auto'});
    if(oldTab===null)target.removeAttribute('tabindex');
    target.style.scrollMarginTop=margin;
-  });
   return true;
  }
  function open(){if(active())root.fv46Navigate?.('fv551QuickPanel');}
