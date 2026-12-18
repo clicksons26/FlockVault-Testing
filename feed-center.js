@@ -106,5 +106,5 @@ function init(getBridge){
  $('fv547Log').onclick=()=>{if(!get())return;root.fv46Navigate?.('financePanel');$('fv444Refresh')?.click();$('fv444Panel')?.scrollIntoView({block:'start'});};
  root.fv547FeedRefresh=refresh;sync();return {sync,refresh};
 }
-if(typeof module!=='undefined')module.exports={calculate,csv,init};else root.fvInitFeedCenter=init;
+if(typeof module!=='undefined')module.exports={calculate,csv,init};else {root.fvInitFeedCenter=init;root.fv55FeedModel=calculate;}
 })(typeof window==='undefined'?globalThis:window);
