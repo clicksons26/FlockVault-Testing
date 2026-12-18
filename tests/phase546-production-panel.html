@@ -1,0 +1,34 @@
+<section class="panel fv46off" id="fv546ProductionPanel" hidden>
+ <style>
+ #fv546ProductionPanel[hidden],#fv546ProductionPanel [hidden]{display:none!important}
+ #fv546ProductionPanel .fv546-controls{display:flex;flex-wrap:wrap;gap:10px;align-items:end}
+ #fv546ProductionPanel .fv546-controls label{flex:1 1 150px}
+ #fv546ProductionPanel .fv546-controls button{flex:1 1 150px;min-height:42px}
+ #fv546ProductionPanel .fv546-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:10px}
+ #fv546ProductionPanel .fv546-metric{padding:12px;border:1px solid #a9baa7;border-radius:8px;min-width:0;overflow-wrap:anywhere}
+ #fv546ProductionPanel .fv546-metric span,#fv546ProductionPanel .fv546-metric small{display:block}
+ #fv546ProductionPanel .fv546-metric strong{font-size:1.4rem;display:block;margin:5px 0;color:inherit}
+ #fv546ProductionPanel .fv546-scroll{max-width:100%;overflow:auto}
+ #fv546ProductionPanel table{width:100%;border-collapse:collapse;min-width:420px}
+ #fv546ProductionPanel th,#fv546ProductionPanel td{text-align:left;padding:8px;border-bottom:1px solid #9eae9c;overflow-wrap:anywhere}
+ </style>
+ <h2>📊 Production &amp; Profitability</h2>
+ <p class="muted">Owner/manager only. Read-only monthly report from actual farm records. Recorded cash flow is not true profit; unmatched costs, unpaid bills, labor and depreciation are not inferred.</p>
+ <div class="fv546-controls"><label>Reporting month<input id="fv546Month" type="month"></label><button id="fv546Refresh" type="button">Refresh actual farm records</button><button id="fv546CSV" type="button" disabled>Export CSV</button></div>
+ <p id="fv546Status" role="status" aria-live="polite">Refresh farm records.</p>
+ <div id="fv546Report" hidden>
+  <div class="card"><h3>Recorded farm cash flow</h3><div id="fv546Cash" class="fv546-metrics"></div><p id="fv546CashNote" class="muted"></p></div>
+  <div class="card"><h3>Egg &amp; hatch production</h3><div id="fv546Production" class="fv546-metrics"></div><p id="fv546ProductionNote" class="muted"></p><p class="muted">Only logged collections and finalized hatch results count; a dash means no qualifying records.</p></div>
+  <div class="card"><h3>Feed costs and usage</h3><div id="fv546Feed" class="fv546-metrics"></div><p class="muted">Feed purchase values and calculated feed usage are memo figures, never added to recognized cash expenses. Unlinked, invalid or overallocated feed uses have no reliable cost.</p>
+   <h4>Illustrative feed-only cost per egg and chick</h4>
+   <label>Share of this month's priced feed cost allocated to egg production (%)<input id="fv546Alloc" type="number" min="0" max="100" step="0.01" placeholder="Enter your own allocation"></label>
+   <p class="muted">The rest is allocated to hatch production. This is a user-selected scenario, not a saved cost allocation or actual cost of goods sold. It excludes other costs and assumes the recorded production period; it does not assign profit to individual sales.</p><div id="fv546Estimate" class="fv546-metrics"></div>
+  </div>
+  <div class="card"><h3>Actual sales by product</h3><p class="muted">Completed, non-voided sales only. Trade cash receipts are shown separately above. Product-specific profit is unavailable without matching actual production costs to sold items.</p>
+   <div class="fv546-scroll"><table><thead><tr><th>Category</th><th>Product</th><th>Quantity recorded</th><th>Sales revenue</th></tr></thead><tbody id="fv546Products"></tbody></table></div>
+  </div>
+  <div class="card"><h3>Recognized farm expenses by category</h3><div class="fv546-scroll"><table><thead><tr><th>Category</th><th>Recorded spending</th></tr></thead><tbody id="fv546Expenses"></tbody></table></div></div>
+  <div class="card"><h3>Six-month performance</h3><p class="muted">Selected month and five preceding months. Current month is month-to-date. Feed used cost is a memo only.</p><div class="fv546-scroll"><table><thead><tr><th>Month</th><th>Cash in</th><th>Farm spending</th><th>Recorded difference</th><th>Eggs collected</th><th>Chicks hatched</th><th>Priced feed used</th></tr></thead><tbody id="fv546Months"></tbody></table></div></div>
+  <div class="card"><h3>Data quality &amp; exclusions</h3><p id="fv546Quality"></p><p class="muted">Numbers reflect saved records, not all physical farm activity. Review missing information in its original module; this report never changes records.</p></div>
+ </div>
+</section>

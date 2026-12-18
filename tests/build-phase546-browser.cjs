@@ -1,0 +1,3 @@
+const fs=require('node:fs'),assert=require('node:assert/strict');
+const html=fs.readFileSync('index.html','utf8'),panel=html.match(/<section class="panel fv46off" id="fv546ProductionPanel"[\s\S]*?<\/section>/)?.[0];assert(panel);assert(html.includes("['fv546ProductionPanel','Production & profitability']"));assert(html.includes('fvProduction?.sync()'));
+fs.writeFileSync('tests/phase546-production-fixture.generated.html','<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><meta charset="utf-8"><style>.card{padding:10px;overflow-wrap:anywhere}input,button{max-width:100%}</style>'+panel+'<pre id="qa-result">Running</pre><script src="../production-center.js"></script><script src="phase546-production-browser.js"></script>');
