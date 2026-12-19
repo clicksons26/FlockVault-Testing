@@ -1,4 +1,4 @@
-/* FlockVault Phase 56.2 — private companion animal photos and health history. */
+/* FlockVault Phase 56.2.1 — private companion animal photos and health history. */
 (() => {
   'use strict';
   const panel = document.getElementById('fvFamilyCenterPanel');
@@ -18,6 +18,7 @@
     const d = new Date(date+'T00:00:00Z'); d.setUTCDate(d.getUTCDate()+n); return d.toISOString().slice(0,10);
   };
   const ageDays = date => date ? Math.floor((Date.parse(today()+'T00:00:00Z')-Date.parse(date+'T00:00:00Z'))/86400000) : null;
+  const timeText = t => { if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(t||'')) return ''; const [h,m]=t.split(':').map(Number); return (h%12||12)+':'+String(m).padStart(2,'0')+' '+(h<12?'AM':'PM')+' CT'; };
   const displayDate = date => date || 'Not recorded';
   const nice = r => r ? (r.kind==='puppy' ? [r.label,r.detail?.name].filter(Boolean).join(' · ') : r.label) : 'Unknown record';
   let records=[], key='', view='pets', busy=false, loaded=false, editRecord=null, activeLitter='', formKind='', generation=0;
@@ -26,7 +27,7 @@
   const imageUrls=new Map(),imageObservers=new Set();
   let photos=[],photosReady=false,photoSubject='',logSubject='',logType='All';
   const panelTitle=panel.querySelector('h2');
-  if(panelTitle)panelTitle.textContent='🌿 Farm & Family · Phase 56.2';
+  if(panelTitle)panelTitle.textContent='🌿 Farm & Family · Phase 56.2.1';
   const photoStyle=document.createElement('style');
   photoStyle.textContent='#fvFamilyCenterPanel .fvfamily-photo{display:block;width:100%;height:170px;object-fit:cover;border-radius:9px;background:#e5ece2;margin:8px 0}#fvFamilyCenterPanel .fvfamily-photo-full{height:auto;max-height:380px;object-fit:contain}#fvFamilyCenterPanel .fvfamily-health-list{display:grid;gap:8px;margin:10px 0}#fvFamilyCenterPanel .fvfamily-due{border-left:4px solid #b89436}#fvFamilyCenterPanel .fvfamily-late{border-left:4px solid #a94a3f}#fvFamilyCenterPanel .fvfamily-fields{min-width:0}';
   panel.prepend(photoStyle);
@@ -155,13 +156,13 @@
     const due=[];
     for(const r of records.filter(isActive)){
       const d=r.detail||{};
-      if(r.kind==='pet'&&validDate(d.vet_date))due.push({r,date:d.vet_date,label:'Next vet visit',subject:nice(r)});
+      if(r.kind==='pet'&&validDate(d.vet_date))due.push({r,date:d.vet_date,time:d.vet_time,label:'Next vet visit',subject:nice(r)});
       if(r.kind==='event'&&isActive(byId(r.parent_id)||{archived_at:true})){
-        if(d.status==='Planned'&&validDate(r.entry_date))due.push({r,date:r.entry_date,label:r.label,subject:subjectName(r.parent_id)});
-        if(d.due_status!=='Done'&&validDate(d.next_due_date))due.push({r,date:d.next_due_date,label:d.follow_up||'Follow-up: '+r.label,subject:subjectName(r.parent_id)});
+        if(d.status==='Planned'&&validDate(r.entry_date))due.push({r,date:r.entry_date,time:d.event_time,label:r.label,subject:subjectName(r.parent_id)});
+        if(d.status!=='Canceled'&&d.due_status!=='Done'&&validDate(d.next_due_date))due.push({r,date:d.next_due_date,time:d.next_due_time,label:d.follow_up||'Follow-up: '+r.label,subject:subjectName(r.parent_id)});
       }
     }
-    return due.sort((a,b)=>a.date.localeCompare(b.date)||a.label.localeCompare(b.label));
+    return due.sort((a,b)=>a.date.localeCompare(b.date)||(a.time||'').localeCompare(b.time||'')||a.label.localeCompare(b.label));
   }
   function reminderView(list,query){
     make('p','Reminders come from your saved vet dates, planned log entries and entered follow-up dates. No treatment schedule is generated automatically.',list).className='muted';
@@ -172,7 +173,7 @@
       if(!items.length){make('p','Nothing scheduled.',list).className='muted';continue;}
       const grid=make('div',undefined,list);grid.className='fvfamily-health-list';
       for(const item of items){const c=make('div',undefined,grid);c.className='card '+(item.date<now?'fvfamily-late':'fvfamily-due');
-        make('strong',item.label,c);detailLine(c,'Animal',item.subject);detailLine(c,'Due',item.date+(item.date<now?' · overdue':item.date===now?' · today':''));
+        make('strong',item.label,c);detailLine(c,'Animal',item.subject);detailLine(c,'Due',item.date+(timeText(item.time)?' · '+timeText(item.time):'')+(item.date<now?' · overdue':item.date===now?' · today':''));
         button(c,'Edit / complete',()=>openForm(item.r.kind,item.r.parent_id,item.r),true);
       }
     }
@@ -248,7 +249,7 @@
     if(['pet','puppy'].includes(r.kind))showPhoto(photoFor(r.id),el);
     if(r.kind==='pet'){
       detailLine(el,'Species',d.species);detailLine(el,'Breed',d.breed);detailLine(el,'Sex',d.sex);
-      detailLine(el,'Birth date',r.entry_date);detailLine(el,'Approximate age',d.age_note);detailLine(el,'Care focus',d.focus);detailLine(el,'Next vet visit',d.vet_date);
+      detailLine(el,'Birth date',r.entry_date);detailLine(el,'Approximate age',d.age_note);detailLine(el,'Care focus',d.focus);detailLine(el,'Next vet visit',d.vet_date);detailLine(el,'Vet appointment time',timeText(d.vet_time));
     } else if(r.kind==='litter'){
       detailLine(el,'Mother',nice(byId(r.parent_id)));detailLine(el,'Birth date',r.entry_date);
       if(r.entry_date&&ageDays(r.entry_date)>=0)detailLine(el,'Age',ageDays(r.entry_date)+' days');
@@ -264,9 +265,9 @@
       const weights=active('event').filter(x=>x.parent_id===r.id&&x.detail?.event_type==='Weight'&&Number(x.detail?.weight_g)>0).sort((a,b)=>(b.entry_date||'').localeCompare(a.entry_date||'')||b.created_at.localeCompare(a.created_at));
       if(weights[0])detailLine(el,'Latest weight',weightText(weights[0].detail)+' · '+displayDate(weights[0].entry_date));
     } else {
-      detailLine(el,'For',nice(byId(r.parent_id)));detailLine(el,'Date',r.entry_date);detailLine(el,'Type',d.event_type);
+      detailLine(el,'For',nice(byId(r.parent_id)));detailLine(el,'Date',r.entry_date);detailLine(el,'Time',timeText(d.event_time));detailLine(el,'Type',d.event_type);
       if(d.event_type==='Weight'){detailLine(el,'Weight',weightText(d));detailLine(el,'Nursing',d.nursing);}
-      detailLine(el,'Provider / clinic',d.provider);detailLine(el,'Product / treatment recorded',d.product);detailLine(el,'Dose as recorded',d.dose_recorded);detailLine(el,'Follow-up',d.follow_up);detailLine(el,'Next due / follow-up date',d.next_due_date);if(d.next_due_date)detailLine(el,'Follow-up status',d.due_status||'Pending');detailLine(el,'Status',d.status);
+      detailLine(el,'Provider / clinic',d.provider);detailLine(el,'Product / treatment recorded',d.product);detailLine(el,'Dose as recorded',d.dose_recorded);detailLine(el,'Follow-up',d.follow_up);detailLine(el,'Next due / follow-up date',d.next_due_date);detailLine(el,'Follow-up time',timeText(d.next_due_time));if(d.next_due_date)detailLine(el,'Follow-up status',d.due_status||'Pending');detailLine(el,'Status',d.status);
     }
     detailLine(el,'Notes',d.notes);
     const actions=make('div',undefined,el);actions.className='fvfamily-actions';
@@ -345,22 +346,22 @@
     f('label',kind==='pet'?'Name':kind==='litter'?'Litter name':kind==='puppy'?'Puppy ID (e.g. P01)':'Entry title','text',r?.label||'',[],true);
     if(kind==='pet'){
       f('species','Species','select',d.species||'Dog',['Dog','Cat','Other']); f('breed','Breed / mix');f('sex','Sex','select',d.sex||'Unknown',['Unknown','Female','Male']);
-      f('entry_date','Birth date (if known)','date',r?.entry_date||''); f('age_note','Approximate age (if DOB unknown)');f('focus','Current care / training focus');f('vet_date','Next vet date','date');
+      f('entry_date','Birth date (if known)','date',r?.entry_date||''); f('age_note','Approximate age (if DOB unknown)');f('focus','Current care / training focus');f('vet_date','Next vet date','date');f('vet_time','Vet appointment time (Central Time, optional)','time');
     }else if(kind==='litter'){
       f('entry_date','Birth date (leave blank if not born)','date',r?.entry_date||'');f('due_date','Expected due date (if known)','date');f('count','Puppies / kittens expected or born','number',d.count??'');f('sire','Sire / breed notes');f('status','Litter status','select',d.status||'Born',['Planned','Pregnant','Born','Weaning','Complete']);
     }else if(kind==='puppy'){
       f('name','Name (optional)');f('sex','Sex (mark preliminary when uncertain)','select',d.sex||'Unknown',['Unknown','Female (preliminary)','Male (preliminary)','Female','Male']);f('markings','Collar / coat markings');f('placement','Placement','select',d.placement||'Undecided',['Undecided','Keep','Available','Reserved','Rehomed','Deceased']);f('adopter','Family / adopter (private)');f('vet_clearance','Vet clearance','select',d.vet_clearance||'Pending',['Pending','Cleared','Not cleared']);f('eating','Independent eating','select',d.eating||'Not checked',['Not checked','Not yet','Yes']);f('go_home','Actual / planned go-home date','date');
     }else{
       const type=f('event_type','Entry type','select',d.event_type||'Weight',['Weight','Vet visit','Medication','Vaccination','Deworming','Milestone','Observation','Training']);
-      f('entry_date','Date','date',r?.entry_date||today(),[],true);
+      f('entry_date','Date','date',r?.entry_date||today(),[],true);f('event_time','Time (Central Time, optional)','time');
       const grams=f('weight_value','Measured weight','number',d.weight_value??d.weight_g??'');
       const unit=f('weight_unit','Weight unit','select',d.weight_unit||'g',[['g','Grams (g)'],['oz','Ounces (oz)'],['lb','Pounds (lb)'],['kg','Kilograms (kg)']]);
       const nursing=f('nursing','Nursing','select',d.nursing||'Not checked',['Not checked','Nursing','Not nursing','Not applicable']);
       function toggleWeight(){const visible=type.value==='Weight';grams.parentElement.hidden=!visible;unit.parentElement.hidden=!visible;nursing.parentElement.hidden=!visible;grams.required=visible;grams.disabled=!visible;unit.disabled=!visible;nursing.disabled=!visible;}
       type.addEventListener('change',toggleWeight);toggleWeight();
-      f('status','Status','select',d.status||'Recorded',['Recorded','Planned','Completed','Follow-up needed']);
+      f('status','Status','select',d.status||'Recorded',['Recorded','Planned','Completed','Canceled','Follow-up needed']);
       f('provider','Provider / clinic (optional)');f('product','Product / treatment recorded (optional)');f('dose_recorded','Dose as actually given or prescribed (optional)');
-      f('follow_up','Follow-up / action');f('next_due_date','Next due / follow-up date (if known)','date');f('due_status','Follow-up status','select',d.due_status||'Pending',['Pending','Done']);
+      f('follow_up','Follow-up / action');f('next_due_date','Next due / follow-up date (if known)','date');f('next_due_time','Follow-up time (Central Time, optional)','time');f('due_status','Follow-up status','select',d.due_status||'Pending',['Pending','Done']);
     }
     f('notes','Notes','textarea');
     $('fvFamilyForm').hidden=false;$('fvFamilyForm').scrollIntoView({block:'start',behavior:'smooth'});
@@ -469,7 +470,7 @@
     }catch(e){if(same(s,token)){lock(false);notice('Could not export. Please try again.',true);}}
   }
   const exportNote=[...panel.querySelectorAll('p')].find(x=>x.textContent.includes('Private records are exported separately'));
-  if(exportNote)exportNote.textContent='Private records and photo metadata export separately from the farm backup. Actual photo files can be downloaded from Photos. Care reminders use only dates you enter.';
+  if(exportNote)exportNote.textContent='Private records and photo metadata export separately from the farm backup. Actual photo files can be downloaded from Photos. Care reminders use only dates and optional Central Time values you enter.';
   $('fvFamilyForm').addEventListener('submit',save);$('fvFamilyCancel').onclick=clearForm;
   $('fvFamilyRefresh').onclick=refresh;$('fvFamilyExport').onclick=exportPrivate;
   $('fvFamilySearch').addEventListener('input',render);$('fvFamilyArchived').addEventListener('change',render);
