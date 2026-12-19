@@ -1,0 +1,12 @@
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict'),path=require('node:path');
+const source=fs.readFileSync(path.join(__dirname,'../supabase/functions/fv-background-test/index.ts'),'utf8');
+const begin=source.indexOf('const allowedHosts = '),end=source.indexOf('async function keys()');
+assert(begin>=0&&end>begin);
+const js=source.slice(begin,end).replace(/type Subscription = .*?;\n/,'').replace('host:string','host').replace('value:unknown): Subscription | null','value)').replace('value as Partial<Subscription>','value').replace('let u:URL;','let u;');
+const {validate,wns}=vm.runInNewContext(js+'\n({validate:subscriptionOf,wns:isWnsHost})',{URL,Set});
+const make=endpoint=>({endpoint,keys:{p256dh:'A'.repeat(87),auth:'B'.repeat(22)}});
+for(const u of ['https://wns2-db5p.notify.windows.com/w/?token=synthetic','https://wns2-pn1p.notify.windows.com/w?token=synthetic','https://fcm.googleapis.com/fcm/send/synthetic','https://updates.push.services.mozilla.com/wpush/v2/synthetic','https://web.push.apple.com/synthetic'])assert(validate(make(u)),u);
+for(const u of ['https://wns2-db5p.notify.windows.com.evil.example/w/','https://wns2-db5p.notify.windows.com:8080/w/','https://wns2-db5p.notify.windows.com/other','http://wns2-db5p.notify.windows.com/w/','https://user@wns2-db5p.notify.windows.com/w/','https://127.0.0.1/w/','https://fcm.googleapis.com/other','https://evil.example/w/'])assert.equal(validate(make(u)),null,u);
+assert.equal(validate({...make('https://wns2-db5p.notify.windows.com/w/'),keys:{p256dh:'bad',auth:'bad'}}),null);
+assert(wns('wns2-db5p.notify.windows.com'));assert(!wns('notify.windows.com.evil.example'));assert(source.includes('headers:{"X-WNS-Type":"wns/raw"}'));
+console.log('PASS: Edge WNS allowlist and raw header, existing providers, reject unauthorized hosts, schemes, ports, paths, and malformed keys.');
