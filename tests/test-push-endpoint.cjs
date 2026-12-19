@@ -1,6 +1,6 @@
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict'),path=require('node:path');
 const source=fs.readFileSync(path.join(__dirname,'../supabase/functions/fv-background-test/index.ts'),'utf8');
-const begin=source.indexOf('const allowedHosts = '),end=source.indexOf('async function keys()');
+const begin=source.indexOf('const allowedHosts = '),end=source.indexOf('const reminderDefaults=');
 assert(begin>=0&&end>begin);
 const js=source.slice(begin,end).replace(/type Subscription = .*?;\n/,'').replace('host:string','host').replace('value:unknown): Subscription | null','value)').replace('value as Partial<Subscription>','value').replace('let u:URL;','let u;');
 const {validate,wns}=vm.runInNewContext(js+'\n({validate:subscriptionOf,wns:isWnsHost})',{URL,Set});

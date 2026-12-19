@@ -197,6 +197,17 @@ async function queueBackgroundPush(env,api,prepared,stillCurrent){
  return result;
 }
 
+async function enrollBackgroundDevice(env,api,prepared,accountId,label,stillCurrent){
+ if(!stillCurrent()||!accountId)throw Error('Account changed. No device enrolled.');
+ if(!prepared||prepared.expected!==betaPushScope(env)||notificationCapability(env)!=='granted')throw Error('Prepare this device again.');
+ if(typeof label!=='string'||!label.trim()||label.trim().length>60)throw Error('Enter a device name (up to 60 characters).');
+ const sub=prepared.existing||await prepared.reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:prepared.key});
+ if(!stillCurrent()||notificationCapability(env)!=='granted')throw Error('Account or permission changed. No device enrolled.');
+ const result=await pushInvoke(api,{action:'enroll-device',accountId,label:label.trim(),subscription:sub.toJSON()});
+ if(!result.enrolledId||!Array.isArray(result.devices))throw Error('Enrollment not confirmed.');
+ return result;
+}
+
 const scope=b=>b?.ctx?.farm_id&&b?.me?.id?String(b.ctx.farm_id)+'|'+String(b.me.id):'';
 async function checkedContext(get,current){
  const b=get();if(!current||scope(b)!==current||b.manager!==true)throw Error('Manager sign-in required.');
@@ -243,7 +254,7 @@ async function completeChore(get,current,id,date,uuidFor,today=localDay(),legacy
  if(w.error?.code==='23505')throw Error('Completion may already be saved. Refresh before retrying.');
  if(w.error||w.data?.id!==newId)throw w.error||Error('Completion not confirmed. Refresh before retrying.');return 'Chore completed.';
 }
-if(typeof module==='object'&&module.exports)module.exports={calculate,shift,localDay,viewAlerts,prefs,reminderPayload,dueOn,taskDueOn,saveReminder,completeChore,checklistData,assignRoutine,notificationCapability,requestDevicePermission,showTestNotification,prepareBackgroundPush,queueBackgroundPush,betaPushScope,good,taskInfo};
+if(typeof module==='object'&&module.exports)module.exports={calculate,shift,localDay,viewAlerts,prefs,reminderPayload,dueOn,taskDueOn,saveReminder,completeChore,checklistData,assignRoutine,notificationCapability,requestDevicePermission,showTestNotification,prepareBackgroundPush,queueBackgroundPush,enrollBackgroundDevice,betaPushScope,good,taskInfo};
 if(!root.document)return;
 // Calendar uses the same reminder rules as the Assistant; no independent ledger.
 root.fv54CalendarSource=Object.freeze({calculate,prefs,good,taskInfo,reminderPayload,saveReminder,completeChore,dueOn,taskDueOn});
@@ -310,6 +321,95 @@ function boot(){
   catch(e){if(pushCurrent(id,t))pushStatus.textContent=String(e?.message||e);}
   finally{if(pushCurrent(id,t)){pushLocked=false;pushControls();}}
  }
+ const notificationSettings=node('details',undefined,notifyBox);notificationSettings.hidden=!betaPush;
+ node('summary','⚙ Smart notification settings · Phase 56.3.2 BETA',notificationSettings);
+ node('p','Save your account preferences and connect private devices. Scheduled alerts are not active in this BETA phase.',notificationSettings);
+ const nsLoad=btn('Load notification settings',notificationSettings,()=>loadNotificationSettings());
+ const nsStatus=node('p','',notificationSettings);nsStatus.setAttribute('role','status');
+ const nsPanel=node('div',undefined,notificationSettings);nsPanel.hidden=true;
+ const labelCheck=(parent,label)=>{const l=node('label',undefined,parent);l.style.cssText='display:flex;align-items:center;gap:8px';const i=node('input',undefined,l);i.type='checkbox';node('span',label,l);return i;};
+ const nsMaster=labelCheck(nsPanel,'Enable future scheduled reminders (not sending yet)');
+ node('h4','Reminder categories',nsPanel);
+ const nsCats={};for(const [k,label] of [['lockdown','Incubator lockdown'],['hatch','Expected hatch · morning'],['vet','Veterinary appointments'],['medications','Vaccinations and medications · recorded times'],['puppy','Puppy milestones · morning'],['chores','Daily chores · scheduled time'],['feed','Low feed inventory · below minimum'],['overdue','Overdue tasks · morning summary'],['personal','Personal appointments · future module'],['bills','Upcoming bills · future module']])nsCats[k]=labelCheck(nsPanel,label);
+ node('h4','Reminder timing · Central time',nsPanel);
+ const nsTiming=grid(nsPanel);
+ const nsLock=field('Lockdown lead (days)', 'input',nsTiming);nsLock.type='number';nsLock.min='1';nsLock.max='7';nsLock.step='1';
+ const nsVet1=field('Vet first alert (hours before)','input',nsTiming);nsVet1.type='number';nsVet1.min='1';nsVet1.max='168';nsVet1.step='1';
+ const nsVet2=field('Vet second alert (hours before)','input',nsTiming);nsVet2.type='number';nsVet2.min='0';nsVet2.max='24';nsVet2.step='1';
+ const nsBills=field('Bill alert (days before)','input',nsTiming);nsBills.type='number';nsBills.min='1';nsBills.max='14';nsBills.step='1';
+ const nsMorning=field('Morning alerts','input',nsTiming);nsMorning.type='time';
+ const nsQuietStart=field('Quiet hours start','input',nsTiming);nsQuietStart.type='time';
+ const nsQuietEnd=field('Quiet hours end','input',nsTiming);nsQuietEnd.type='time';
+ const nsSave=btn('Save notification preferences',nsPanel,()=>saveNotificationSettings());
+ node('h4','Connected devices',nsPanel);
+ node('p','Only connect a private device you control. Device enrollment persists across closing the app; remove the device before sharing it or switching accounts. Removing a device stops future scheduled alerts to it; it does not change browser notification permission.',nsPanel).className='muted';
+ const nsList=node('div',undefined,nsPanel);
+ const nsDeviceName=field('Device name','input',nsPanel);nsDeviceName.maxLength=60;nsDeviceName.placeholder='e.g. My Motorola or Work computer';
+ const nsPrepare=btn('Prepare this device',nsPanel,()=>prepareEnrollment());
+ const nsEnroll=btn('Connect this device',nsPanel,()=>connectEnrollment());
+ let nsLoaded=false,nsBusy=false,nsPrepared=null,nsToken=0,nsRows=[],nsButtons=[];
+ function nsControls(){
+  const visible=betaPush&&!!identity, ready=visible&&nsLoaded&&!nsBusy;
+  nsLoad.disabled=!visible||nsBusy;nsSave.disabled=!ready;nsPanel.hidden=!nsLoaded;
+  const allowed=ready&&notificationCapability(root)==='granted';
+  nsPrepare.disabled=!allowed;nsEnroll.disabled=!allowed||!nsPrepared;
+  for(const e of [nsMaster,...Object.values(nsCats),nsLock,nsVet1,nsVet2,nsBills,nsMorning,nsQuietStart,nsQuietEnd,nsDeviceName])e.disabled=!ready;
+  for(const e of nsButtons)e.disabled=!ready;
+ }
+ function nsCurrent(id,t){return !!id&&t===nsToken&&identity===id&&scope(bridge())===id;}
+ function resetNotificationSettings(){nsToken++;nsLoaded=false;nsBusy=false;nsPrepared=null;nsRows=[];nsButtons=[];nsList.replaceChildren();nsStatus.textContent='';nsDeviceName.value='';nsPanel.hidden=true;}
+ function nsApply(result,applyPrefs=true){
+  const s=result.settings;
+  if(!s||typeof s.enabled!=='boolean'||!s.categories||!Array.isArray(result.devices)||result.schedulerActive!==false)throw Error('Notification settings were not confirmed.');
+  if(applyPrefs){
+   nsMaster.checked=s.enabled;for(const [k,el] of Object.entries(nsCats))el.checked=s.categories[k]===true;
+   nsLock.value=String(s.lockdownDays);nsVet1.value=String(s.vetHoursFirst);nsVet2.value=String(s.vetHoursSecond);nsBills.value=String(s.billsDays);
+   nsMorning.value=s.morning;nsQuietStart.value=s.quietStart;nsQuietEnd.value=s.quietEnd;
+  }
+  nsLoaded=true;nsRows=result.devices;nsList.replaceChildren();nsButtons=[];
+  if(!nsRows.length)node('p','No devices connected yet.',nsList);
+  for(const d of nsRows){
+   const row=node('div',undefined,nsList);row.style.cssText='display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px;border-bottom:1px solid #ccd8ca';
+   node('strong',String(d.label||'Connected device'),row);
+   nsButtons.push(btn('Remove device',row,()=>removeEnrollment(d.id,d.label)));
+  }
+  nsControls();
+ }
+ async function nsAction(action,message,success,applyPrefs=true){
+  if(nsBusy||!betaPush||!identity)return;
+  const id=identity,t=++nsToken,b=bridge();if(!b)return;
+  nsBusy=true;nsStatus.textContent=message;nsControls();
+  try{const result=await action(b,()=>nsCurrent(id,t));if(nsCurrent(id,t)){nsApply(result,applyPrefs);nsStatus.textContent=success;}}
+  catch(e){if(nsCurrent(id,t))nsStatus.textContent='Not confirmed: '+String(e?.message||e);}
+  finally{if(nsCurrent(id,t)){nsBusy=false;nsControls();}}
+ }
+ async function loadNotificationSettings(){
+  nsPrepared=null;
+  await nsAction(b=>pushInvoke(b.api,{action:'settings',accountId:b.me.id}),'Loading your notification settings…','Settings loaded. Automatic reminders are not active.');
+ }
+ async function saveNotificationSettings(){
+  if(!nsLoaded)return;
+  const settings={enabled:nsMaster.checked===true,categories:Object.fromEntries(Object.entries(nsCats).map(([k,v])=>[k,v.checked===true])),lockdownDays:Number(nsLock.value),vetHoursFirst:Number(nsVet1.value),vetHoursSecond:Number(nsVet2.value),billsDays:Number(nsBills.value),morning:nsMorning.value,quietStart:nsQuietStart.value,quietEnd:nsQuietEnd.value,timezone:'America/Chicago'};
+  await nsAction(b=>pushInvoke(b.api,{action:'save-settings',accountId:b.me.id,settings}),'Saving your notification preferences…','Preferences saved privately. Automatic reminders are not active.');
+ }
+ async function prepareEnrollment(){
+  if(nsBusy||!nsLoaded||!betaPush||!identity)return;
+  const id=identity,t=++nsToken,b=bridge();if(!b)return;
+  nsBusy=true;nsPrepared=null;nsStatus.textContent='Preparing this device…';nsControls();
+  try{const prepared=await prepareBackgroundPush(root,b.api,()=>nsCurrent(id,t));if(nsCurrent(id,t)){nsPrepared=prepared;nsStatus.textContent='Device ready. Enter a name and tap Connect this device.';}}
+  catch(e){if(nsCurrent(id,t))nsStatus.textContent=String(e?.message||e);}
+  finally{if(nsCurrent(id,t)){nsBusy=false;nsControls();}}
+ }
+ async function connectEnrollment(){
+  if(!nsPrepared||!nsLoaded)return;
+  const prepared=nsPrepared,label=nsDeviceName.value;nsPrepared=null;
+  await nsAction((b,current)=>enrollBackgroundDevice(root,b.api,prepared,b.me.id,label,current),'Connecting this device…','Device connected. Automatic reminders are not active.',false);
+ }
+ async function removeEnrollment(deviceId,label){
+  if(!nsLoaded||nsBusy||!root.confirm('Remove '+String(label||'this device')+' from future notifications?'))return;
+  await nsAction(b=>pushInvoke(b.api,{action:'remove-device',accountId:b.me.id,deviceId}),'Removing the device…','Device removed from notification enrollment.',false);
+ }
+
  const dailyBox=node('details');dailyBox.open=true;dailyBox.className='card';node('summary','📋 Daily Farm Checklist',dailyBox);
  const dailyStatus=node('p','Loading checklist…',dailyBox);dailyStatus.setAttribute('role','status');
  const progress=node('progress',undefined,dailyBox);progress.max=1;progress.value=0;progress.style.cssText='width:100%;height:18px';progress.setAttribute('aria-label','Today chore completion');
@@ -331,7 +431,7 @@ function boot(){
   const labels={default:'Permission: Not enabled',granted:'Permission: Allowed on this device',denied:'Permission: Blocked. Change it in browser or device notification settings.',unavailable:'Notifications unavailable on this browser/device.'};
   notifyState.textContent=labels[p];
   allowNotify.disabled=notifyBusy||p!=='default'||!identity;
-  sendNotify.disabled=notifyBusy||p!=='granted'||!identity;pushControls();
+  sendNotify.disabled=notifyBusy||p!=='granted'||!identity;pushControls();nsControls();
  }
  function notifyCurrent(id,t){return t===notifyToken&&!!id&&id===identity&&scope(bridge())===id;}
  async function enableNotifications(){
@@ -404,7 +504,7 @@ function boot(){
  function finish(chore,a){if(busy||!root.confirm('Mark '+a.title+' complete for '+a.date+'?'))return;mutate(key=>completeChore(bridge,key,chore.id,a.date,uuidFor,localDay(),chore.payload.fv431_task===true),()=>{});}
  for(const e of [pick,limit,age])e.addEventListener('change',()=>{savePrefs();draw();});
  let lastManager=null;
- function sync(){const b=bridge(),id=scope(b),manager=b?.manager===true;if(id!==identity){identity=id;mutation++;notifyToken++;notifyBusy=false;notifyMessage.textContent='';pushToken++;pushLocked=false;pushPrepared=null;pushStatus.textContent='';drawNotificationState();busy=false;resetForm();routineFilter.value='all';completedToggle.checked=false;historyBox.open=false;loadPrefs();actionStatus.textContent='';clear(id?'Refresh reminders to load your farm.':'');wasVisible=false;controls();}
+ function sync(){const b=bridge(),id=scope(b),manager=b?.manager===true;if(id!==identity){identity=id;mutation++;notifyToken++;notifyBusy=false;notifyMessage.textContent='';pushToken++;pushLocked=false;pushPrepared=null;pushStatus.textContent='';resetNotificationSettings();drawNotificationState();busy=false;resetForm();routineFilter.value='all';completedToggle.checked=false;historyBox.open=false;loadPrefs();actionStatus.textContent='';clear(id?'Refresh reminders to load your farm.':'');wasVisible=false;controls();}
   if(manager!==lastManager){lastManager=manager;addBox.hidden=!manager;draw();}
   if(notificationCapability(root)!==previousPermission)drawNotificationState();section.hidden=!id;const visible=!!id&&target.getClientRects().length>0;if(visible&&!wasVisible&&!button.disabled)refresh();wasVisible=visible;
  }

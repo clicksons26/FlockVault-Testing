@@ -1,0 +1,7 @@
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict'),path=require('node:path');
+const src=fs.readFileSync(path.join(__dirname,'../supabase/functions/fv-background-test/index.ts'),'utf8');
+const part=src.slice(src.indexOf('const reminderDefaults='),src.indexOf('async function listSettings')).replace(/input:unknown/,'input').replace(/ as Record<string,unknown>/g,'').replace(/v:unknown/g,'v').replace(/min:number/g,'min').replace(/max:number/g,'max');
+const {defaults,validate}=vm.runInNewContext(part+'\n({defaults:reminderDefaults,validate:validSettings})');
+assert.equal(validate(defaults).lockdownDays,3);assert.equal(validate(defaults).enabled,false);assert.equal(validate(defaults).quietStart,'21:00');assert.equal(validate({...defaults,vetHoursFirst:2,vetHoursSecond:2}),null);assert.equal(validate({...defaults,vetHoursSecond:-1}),null);assert.equal(validate({...defaults,enabled:'yes'}),null);assert.equal(validate({...defaults,morning:'25:00'}),null);assert.equal(validate({...defaults,quietStart:'05:00'}),null);assert.equal(validate({...defaults,categories:{}}),null);assert.equal(validate({...defaults,timezone:'UTC'}),null);assert.equal(validate({...defaults,secret:'bad'}).secret,undefined);
+assert(src.includes('body.accountId!==uid'));assert(src.includes('.delete().eq("user_id",uid).eq("id",body.deviceId)'));assert(src.includes('schedulerActive:false'));
+console.log('PASS: approved defaults, strict timing, private account scope, disabled scheduler.');
