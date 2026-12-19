@@ -3,7 +3,7 @@ on:
   push:
     branches: [phase552-egg-dev]
 permissions:
-  contents: write
+  contents: read
 jobs:
   pickup:
     runs-on: ubuntu-latest
@@ -30,10 +30,6 @@ jobs:
       PGPASSWORD: synthetic-ci-only
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-      - name: Apply exact Phase 55.2 patch to isolated branch
-        run: |
-          test "$(git hash-object index.html)" = "6c7c2629bb0ec055ce808bbf85b9b34bf27eaa3d"
-          python3 tests/patch-phase552.py index.html
       - name: Client and model regressions
         run: |
           python3 - <<'PY2'
@@ -118,11 +114,3 @@ jobs:
               rm -rf "$profile"
             done
           done
-      - name: Commit tested index on development branch only
-        if: github.ref == 'refs/heads/phase552-egg-dev'
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add index.html
-          git commit -m "Integrate tested categorized egg collection"
-          git push origin HEAD:phase552-egg-dev
