@@ -147,6 +147,56 @@ async function showTestNotification(env,stillCurrent){
  await reg.showNotification('FlockVault '+environment+' · Test notification',{body:'Notification test. No farm data was included.',tag:'flockvault-530-test',icon:new URL('icons/flockvault-192.png',expected).href,data:{fv530Test:true}});
  return 'Test sent to your device. Check its notification tray.';
 }
+// Phase 56.3.1: BETA one-shot background transport; no automatic reminders yet.
+function betaPushScope(env){
+ const expected=new URL('./',env.location.href);
+ return expected.pathname.toLowerCase()==='/flockvault-testing/'?expected.href:'';
+}
+async function pushInvoke(api,body){
+ if(typeof api?.functions?.invoke!=='function')throw Error('Background test service is unavailable.');
+ const {data,error}=await api.functions.invoke('fv-background-test',{body});
+ if(error){
+  let message='Background test service did not confirm the request.';
+  try{const detail=await error.context?.json();if(typeof detail?.error==='string')message=detail.error;}catch{}
+  throw Error(message);
+ }
+ if(!data||typeof data!=='object')throw Error('Background test service returned no result.');
+ return data;
+}
+async function prepareBackgroundPush(env,api,stillCurrent){
+ if(!stillCurrent())throw Error('Sign in to BETA first.');
+ if(notificationCapability(env)!=='granted')throw Error('Enable device notifications first.');
+ const expected=betaPushScope(env);
+ if(!expected)throw Error('Background test is available in BETA only.');
+ const reg=await env.navigator.serviceWorker.getRegistration(expected);
+ if(!stillCurrent())throw Error('Account changed.');
+ if(!reg?.active||reg.scope!==expected||typeof reg.pushManager?.subscribe!=='function'||typeof reg.pushManager?.getSubscription!=='function')throw Error('Background push is not ready on this device. Reload the BETA app.');
+ const result=await pushInvoke(api,{action:'key'});
+ if(!stillCurrent())throw Error('Account changed.');
+ if(typeof result.publicKey!=='string'||!/^[A-Za-z0-9_-]{87}$/.test(result.publicKey))throw Error('Invalid test server key.');
+ const raw=env.atob(result.publicKey.replace(/-/g,'+').replace(/_/g,'/')+'=');
+ const key=Uint8Array.from(raw,x=>x.charCodeAt(0));
+ if(key.length!==65||key[0]!==4)throw Error('Invalid test server key.');
+ const existing=await reg.pushManager.getSubscription();
+ if(!stillCurrent())throw Error('Account changed.');
+ if(existing){
+  const previous=existing.options?.applicationServerKey;
+  if(!previous||new Uint8Array(previous).length!==key.length||!new Uint8Array(previous).every((b,i)=>b===key[i]))throw Error('This BETA device already has a different push subscription. No changes made.');
+ }
+ return {reg,key,existing,expected};
+}
+async function queueBackgroundPush(env,api,prepared,stillCurrent){
+ if(!stillCurrent())throw Error('Account changed. No test queued.');
+ if(!prepared||prepared.expected!==betaPushScope(env)||notificationCapability(env)!=='granted')throw Error('Prepare the background test again.');
+ // Called directly by a tap, so the browser can use the user gesture.
+ const sub=prepared.existing||await prepared.reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:prepared.key});
+ if(!stillCurrent())throw Error('Account changed. No test queued.');
+ if(notificationCapability(env)!=='granted')throw Error('Notification permission changed. No test queued.');
+ const result=await pushInvoke(api,{action:'test',subscription:sub.toJSON()});
+ if(result.state!=='queued'||result.delaySeconds!==15)throw Error('The background server did not confirm the test.');
+ return result;
+}
+
 const scope=b=>b?.ctx?.farm_id&&b?.me?.id?String(b.ctx.farm_id)+'|'+String(b.me.id):'';
 async function checkedContext(get,current){
  const b=get();if(!current||scope(b)!==current||b.manager!==true)throw Error('Manager sign-in required.');
@@ -193,7 +243,7 @@ async function completeChore(get,current,id,date,uuidFor,today=localDay(),legacy
  if(w.error?.code==='23505')throw Error('Completion may already be saved. Refresh before retrying.');
  if(w.error||w.data?.id!==newId)throw w.error||Error('Completion not confirmed. Refresh before retrying.');return 'Chore completed.';
 }
-if(typeof module==='object'&&module.exports)module.exports={calculate,shift,localDay,viewAlerts,prefs,reminderPayload,dueOn,taskDueOn,saveReminder,completeChore,checklistData,assignRoutine,notificationCapability,requestDevicePermission,showTestNotification,good,taskInfo};
+if(typeof module==='object'&&module.exports)module.exports={calculate,shift,localDay,viewAlerts,prefs,reminderPayload,dueOn,taskDueOn,saveReminder,completeChore,checklistData,assignRoutine,notificationCapability,requestDevicePermission,showTestNotification,prepareBackgroundPush,queueBackgroundPush,betaPushScope,good,taskInfo};
 if(!root.document)return;
 // Calendar uses the same reminder rules as the Assistant; no independent ledger.
 root.fv54CalendarSource=Object.freeze({calculate,prefs,good,taskInfo,reminderPayload,saveReminder,completeChore,dueOn,taskDueOn});
@@ -227,7 +277,39 @@ function boot(){
  const allowNotify=btn('Enable notifications',notifyActions,()=>enableNotifications());
  const sendNotify=btn('Send test notification',notifyActions,()=>testNotification());
  const notifyMessage=node('p','',notifyBox);notifyMessage.setAttribute('role','status');
- node('p','This is a device test only. Nothing will be sent automatically or while FlockVault is closed. Permission is controlled by your browser; LIVE and BETA may share permission on the same website origin. Test notifications contain no farm details. On iPhone or iPad, open the Home Screen web app if browser notifications are unavailable.',notifyBox).className='muted';
+ node('p','This local device test does not send anything when FlockVault is closed. Permission is controlled by your browser; LIVE and BETA may share permission on the same website origin. Test notifications contain no farm details. On iPhone or iPad, open the Home Screen web app if browser notifications are unavailable.',notifyBox).className='muted';
+ const betaPush=!!betaPushScope(root);
+ const pushBox=node('details',undefined,notifyBox);pushBox.hidden=!betaPush;
+ node('summary','🌿 Background push · Phase 56.3.1 BETA test',pushBox);
+ node('p','Prepare the test, then queue a server-sent notification. Once the server confirms, close FlockVault. It will attempt a generic test alert in 15 seconds. Automatic reminders are not enabled.',pushBox);
+ const prepPush=btn('Prepare background test',pushBox,()=>preparePush());
+ const queuePush=btn('Queue 15-second background test',pushBox,()=>sendPush());
+ const checkPush=btn('Check background test status',pushBox,()=>checkPushStatus());
+ const pushStatus=node('p','',pushBox);pushStatus.setAttribute('role','status');
+ let pushPrepared=null,pushLocked=false,pushToken=0;
+ function pushControls(){const enabled=betaPush&&!!identity&&notificationCapability(root)==='granted';prepPush.disabled=!enabled||pushLocked;queuePush.disabled=!enabled||pushLocked||!pushPrepared;checkPush.disabled=!betaPush||!identity||pushLocked;}
+ function pushCurrent(id,t){return t===pushToken&&id===identity&&scope(bridge())===id;}
+ async function preparePush(){
+  if(pushLocked||!betaPush||!identity)return;
+  const id=identity,t=++pushToken,b=bridge();pushLocked=true;pushPrepared=null;pushStatus.textContent='Checking BETA background push…';pushControls();
+  try{const prepared=await prepareBackgroundPush(root,b.api,()=>pushCurrent(id,t));if(pushCurrent(id,t)){pushPrepared=prepared;pushStatus.textContent='Ready. Tap Queue 15-second background test.';}}
+  catch(e){if(pushCurrent(id,t))pushStatus.textContent=String(e?.message||e);}
+  finally{if(pushCurrent(id,t)){pushLocked=false;pushControls();}}
+ }
+ async function sendPush(){
+  if(pushLocked||!pushPrepared||!betaPush||!identity)return;
+  const id=identity,t=++pushToken,b=bridge(),prepared=pushPrepared;pushLocked=true;pushPrepared=null;pushStatus.textContent='Queuing background test…';pushControls();
+  try{await queueBackgroundPush(root,b.api,prepared,()=>pushCurrent(id,t));if(pushCurrent(id,t))pushStatus.textContent='Server confirmed: test queued. Close the BETA app now and check your notification tray in about 15 seconds.';}
+  catch(e){if(pushCurrent(id,t))pushStatus.textContent='Not confirmed: '+String(e?.message||e);}
+  finally{if(pushCurrent(id,t)){pushLocked=false;pushControls();}}
+ }
+ async function checkPushStatus(){
+  if(pushLocked||!betaPush||!identity)return;
+  const id=identity,t=++pushToken,b=bridge();pushLocked=true;pushStatus.textContent='Checking last test…';pushControls();
+  try{const result=await pushInvoke(b.api,{action:'status'});if(pushCurrent(id,t))pushStatus.textContent=({none:'No background test requested yet.',queued:'Test queued; delivery is not confirmed.',accepted:'Push provider accepted the test. Check your notification tray; this does not prove it appeared.',expired:'Device subscription expired. No receipt confirmed.',failed:'The server could not deliver this test.'})[result.state]||'Delivery status unavailable.';}
+  catch(e){if(pushCurrent(id,t))pushStatus.textContent=String(e?.message||e);}
+  finally{if(pushCurrent(id,t)){pushLocked=false;pushControls();}}
+ }
  const dailyBox=node('details');dailyBox.open=true;dailyBox.className='card';node('summary','📋 Daily Farm Checklist',dailyBox);
  const dailyStatus=node('p','Loading checklist…',dailyBox);dailyStatus.setAttribute('role','status');
  const progress=node('progress',undefined,dailyBox);progress.max=1;progress.value=0;progress.style.cssText='width:100%;height:18px';progress.setAttribute('aria-label','Today chore completion');
@@ -240,7 +322,7 @@ function boot(){
  const tabButtons={};for(const [k,label] of [['all','All'],['today','Today'],['upcoming','Upcoming'],['overdue','Overdue']])tabButtons[k]=btn(label,tabs,()=>{view=k;savePrefs();draw();});
  const status=node('p','');status.setAttribute('role','status');
  const list=node('div');list.style.cssText='max-height:520px;overflow:auto;display:grid;gap:8px';
- const notice=node('p','Preferences are saved on this device per farm and account. Recurring chores show the past 14 days. Brooder review is for hatch groups only. Backup reminders do not verify backups. No automatic or background notifications in this release.');notice.className='muted';
+ const notice=node('p','Preferences are saved on this device per farm and account. Recurring chores show the past 14 days. Brooder review is for hatch groups only. Backup reminders do not verify backups. Automatic reminder notifications are not enabled.');notice.className='muted';
  const anchor=target.querySelector('h2');if(anchor)anchor.after(section);else target.prepend(section);
  let identity='',token=0,rows=null,loadedAt=0,wasVisible=false,view='all',busy=false,mutation=0,pendingCreate=null,notifyToken=0,notifyBusy=false,previousPermission='';
  function bridge(){const b=root.__fvBreedingResultsBridge?.();return b?.api&&b?.ctx?.farm_id&&b?.me?.id?b:null;}
@@ -249,7 +331,7 @@ function boot(){
   const labels={default:'Permission: Not enabled',granted:'Permission: Allowed on this device',denied:'Permission: Blocked. Change it in browser or device notification settings.',unavailable:'Notifications unavailable on this browser/device.'};
   notifyState.textContent=labels[p];
   allowNotify.disabled=notifyBusy||p!=='default'||!identity;
-  sendNotify.disabled=notifyBusy||p!=='granted'||!identity;
+  sendNotify.disabled=notifyBusy||p!=='granted'||!identity;pushControls();
  }
  function notifyCurrent(id,t){return t===notifyToken&&!!id&&id===identity&&scope(bridge())===id;}
  async function enableNotifications(){
@@ -322,7 +404,7 @@ function boot(){
  function finish(chore,a){if(busy||!root.confirm('Mark '+a.title+' complete for '+a.date+'?'))return;mutate(key=>completeChore(bridge,key,chore.id,a.date,uuidFor,localDay(),chore.payload.fv431_task===true),()=>{});}
  for(const e of [pick,limit,age])e.addEventListener('change',()=>{savePrefs();draw();});
  let lastManager=null;
- function sync(){const b=bridge(),id=scope(b),manager=b?.manager===true;if(id!==identity){identity=id;mutation++;notifyToken++;notifyBusy=false;notifyMessage.textContent='';drawNotificationState();busy=false;resetForm();routineFilter.value='all';completedToggle.checked=false;historyBox.open=false;loadPrefs();actionStatus.textContent='';clear(id?'Refresh reminders to load your farm.':'');wasVisible=false;controls();}
+ function sync(){const b=bridge(),id=scope(b),manager=b?.manager===true;if(id!==identity){identity=id;mutation++;notifyToken++;notifyBusy=false;notifyMessage.textContent='';pushToken++;pushLocked=false;pushPrepared=null;pushStatus.textContent='';drawNotificationState();busy=false;resetForm();routineFilter.value='all';completedToggle.checked=false;historyBox.open=false;loadPrefs();actionStatus.textContent='';clear(id?'Refresh reminders to load your farm.':'');wasVisible=false;controls();}
   if(manager!==lastManager){lastManager=manager;addBox.hidden=!manager;draw();}
   if(notificationCapability(root)!==previousPermission)drawNotificationState();section.hidden=!id;const visible=!!id&&target.getClientRects().length>0;if(visible&&!wasVisible&&!button.disabled)refresh();wasVisible=visible;
  }
