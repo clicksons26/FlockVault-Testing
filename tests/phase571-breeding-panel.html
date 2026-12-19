@@ -1,0 +1,17 @@
+<section class="panel fv46off" id="fv571Panel" hidden>
+<style>#fv571Panel .fv571-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,185px),1fr));gap:12px}#fv571Panel .fv571-actions{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}#fv571Panel .fv571-actions button{width:auto;max-width:100%;overflow-wrap:anywhere}#fv571Panel fieldset{min-width:0;border:1px solid #a9b9a1;border-radius:10px;padding:12px;margin:12px 0}#fv571Panel select,#fv571Panel input,#fv571Panel textarea{max-width:100%;min-width:0}#fv571Panel .fv571-entry{border:1px solid #b7c4b0;border-radius:10px;padding:12px;margin:10px 0;background:#fff;overflow-wrap:anywhere}#fv571Panel .fv571-entry h4{margin:0 0 8px}#fv571Panel #fv571Warning{background:#eaf0e7;padding:10px;border-radius:8px;margin:12px 0;overflow-wrap:anywhere}</style>
+<h2>🧬 Breeding Season Planner · Phase 57.1</h2>
+<p>Plan future pairings and breeding pens using registered birds and known family links. Saving a plan does not move birds, establish parentage, create eggs or activate breeding pairs.</p>
+<button type="button" id="fv571Refresh">Refresh birds &amp; plans</button>
+<p role="status" id="fv571Status">Refresh to load this farm’s breeding plans.</p>
+<fieldset id="fv571Form" disabled><legend>New or existing pairing plan</legend>
+<label>Season / plan name<input id="fv571Season" maxlength="100" placeholder="Spring 2027 — Copper Marans"></label>
+<div class="fv571-grid"><label>Proposed male<select id="fv571Male"><option value="">Choose bird</option></select></label><label>Proposed female<select id="fv571Female"><option value="">Choose bird</option></select></label><label>Planned breeding pen<select id="fv571Pen"><option value="">Not assigned</option></select></label><label>Target date<input id="fv571Date" type="date"></label><label>Pairing type<select id="fv571Type"><option>Not specified</option><option>Purebred / line preservation</option><option>Crossbreeding</option></select></label><label>Status<select id="fv571State"><option>Considering</option><option>Planned</option><option>On hold</option><option>Cancelled</option></select></label></div>
+<div id="fv571Warning" aria-live="polite"></div>
+<label>Desired bloodline / cross or breeding goal<input id="fv571Line" maxlength="200" placeholder="e.g. Blue Copper Marans × Black Copper Marans"></label>
+<label>Notes<textarea id="fv571Notes" rows="3" maxlength="1000"></textarea></label>
+<label><input id="fv571Practice" type="checkbox"> Practice / test plan</label>
+<div class="fv571-actions"><button type="button" id="fv571Save">Save pairing plan</button><button type="button" class="secondary" id="fv571Cancel">Clear form</button></div>
+</fieldset>
+<h3>Saved pairing plans</h3><div class="fv571-grid"><label>Find season, bird, pen or goal<input id="fv571Search" type="search" autocomplete="off"></label><label>Show<select id="fv571View"><option value="active">Saved plans</option><option value="trash">Trash</option></select></label></div><label><input id="fv571ShowPractice" type="checkbox"> Include practice plans</label><div id="fv571List"></div>
+</section>
