@@ -1,0 +1,61 @@
+(function(root){'use strict';
+const DAY=86400000;
+const str=v=>String(v??'').trim(),low=v=>str(v).toLowerCase(),truth=v=>low(v)==='true';
+function day(v){const s=str(v);if(!/^\d{4}-\d{2}-\d{2}$/.test(s)||s<'1900-01-01')return null;const d=Date.parse(s+'T00:00:00Z');return Number.isFinite(d)&&new Date(d).toISOString().slice(0,10)===s?d/DAY:null;}
+const date=n=>new Date(n*DAY).toISOString().slice(0,10);
+const today=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');};
+const inactive=new Set(['sold','deceased','dead','rehomed','transferred','inactive','archived','lost','disposed']);
+function ignored(p){return !!p._fv_trashed_at||truth(p.is_test)||truth(p.practice)||truth(p.fv414_practice)||truth(p.voided)||truth(p.is_voided);}
+function testLabel(p){return /^(?:fv[ _-]*)?(?:test|practice|demo)(?:[ _-]|$)/i.test(str(p.name||p.bird_name||p.birdName))||/^(?:fv[ _-]*)?test(?:[ _-]|$)/i.test(str(p.id||p.bird_id||p.birdId));}
+function active(p){return !ignored(p)&&!testLabel(p)&&!truth(p.sold)&&!inactive.has(low(p.status))&&!inactive.has(low(p.bird_status));}
+const displayAge=n=>n==null?'—':Math.floor(n/7)+'w '+n%7+'d';
+const labels={due:'At / past review age',soon:'Reaches review age soon',later:'Not yet at review age',unknown:'Date missing or needs review'};
+function calculate(rows,asOf,settings){
+ const now=day(asOf),weeks=Number(settings.weeks),horizon=Number(settings.horizon);
+ if(now===null||!Number.isInteger(weeks)||weeks<1||weeks>520||!Number.isInteger(horizon)||horizon<1||horizon>365)throw Error('Choose a review age of 1–520 weeks and look-ahead of 1–365 days.');
+ const seen=new Set(),birds=[],groups=[],pens=[],quality={excluded:0,duplicates:0,unknown:0,conflicts:0,invalidGroups:0};
+ for(const r of rows){if(!r?.id||!r.payload||typeof r.payload!=='object'||Array.isArray(r.payload))throw Error('Incomplete record returned; refresh the report.');if(seen.has(r.id)){quality.duplicates++;continue;}seen.add(r.id);const p=r.payload;if(r.record_type==='bird'){if(active(p))birds.push(r);else quality.excluded++;}
+ else if(r.record_type==='hatch'&&truth(p.nursery_group)){if(active(p))groups.push(r);else quality.excluded++;}
+ else if(r.record_type==='pen'&&!ignored(p))pens.push(r);}
+ const byGroup=new Map(groups.map(r=>[String(r.id),r]));
+ const penName=raw=>{const k=low(raw);if(!k)return 'Unassigned';const matches=pens.filter(r=>[r.id,r.payload.id,r.payload.pen_id,r.payload.penId,r.payload.name,r.payload.pen_name,r.payload.label].some(x=>low(x)===k));return matches.length===1?str(matches[0].payload.name||matches[0].payload.pen_name||matches[0].payload.label||raw):str(raw)+(matches.length>1?' (ambiguous pen)':' (unmatched pen)');};
+ function dates(v,source,issue=''){const d=day(v);if(issue||d===null||d>now){return {hatch:str(v),source,age:null,review:null,state:'unknown',issue:issue||(str(v)?'Invalid or future hatch date':'Hatch date not recorded')};}const review=d+weeks*7;return {hatch:date(d),source,age:now-d,review:date(review),state:review<=now?'due':review<=now+horizon?'soon':'later',issue:''};}
+ const individual=birds.map(r=>{const p=r.payload,link=byGroup.get(str(p.nursery_group_id));const g=link?.payload;let d;if(str(p.hatch_date)){const conflicting=!!(str(g?.hatch_date)&&day(p.hatch_date)!==day(g.hatch_date));d=dates(p.hatch_date,'Bird profile',conflicting?'Bird and linked hatch group dates differ; verify the source records.':'');if(conflicting)quality.conflicts++;}else if(g&&str(g.hatch_date))d=dates(g.hatch_date,'Linked hatch group');else d=dates('', 'Not recorded',str(p.nursery_group_id)&&!link?'Linked hatch group not available; verify hatch date.':'');
+ if(d.state==='unknown')quality.unknown++;
+ return {id:r.id,name:str(p.name||p.birdName||p.bird_name)||'Unnamed bird',birdId:str(p.id||p.bird_id||p.birdId)||r.id,species:str(p.type||p.species)||'Unspecified',breed:str(p.breed)||'Unspecified',sex:str(p.sex)||'Unknown',housing:penName(p.pen),...d};});
+ const cohorts=groups.map(r=>{const p=r.payload,n=Number(p.hatched_count),count=p.hatched_count!==null&&p.hatched_count!==undefined&&str(p.hatched_count)!==''&&Number.isSafeInteger(n)&&n>=0?n:null;const d=dates(p.hatch_date,'Hatch group');if(count===null||d.state==='unknown')quality.invalidGroups++;return {id:r.id,name:str(p.name)||'Unnamed hatch group',birdId:'',species:str(p.species||p.type)||'Unspecified',breed:str(p.breed)||'Unspecified',sex:'Not individually recorded',housing:penName(p.brooder_pen_id||p.brooder_name),originalCount:count,...d};});
+ const order={due:0,soon:1,later:2,unknown:3};function sort(a,b){return order[a.state]-order[b.state]||String(a.review||'9999').localeCompare(String(b.review||'9999'))||a.name.localeCompare(b.name)||a.id.localeCompare(b.id);}
+ individual.sort(sort);cohorts.sort(sort);const counts={due:0,soon:0,later:0,unknown:0};for(const r of individual)counts[r.state]++;
+ return {asOf,weeks,horizon,individual,cohorts,counts,quality};
+}
+function filtered(report,filters){const term=low(filters.search);return [report.individual,report.cohorts].map(rows=>rows.filter(r=>(filters.species==='all'||r.species===filters.species)&&(filters.state==='all'||r.state===filters.state)&&(!term||low([r.name,r.birdId,r.breed,r.sex,r.housing].join(' ')).includes(term))));}
+const csvCell=v=>{let s=String(v??'');if(/^\s*[=+\-@\t\r]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"';};
+function csv(report,filters){const [a,b]=filtered(report,filters);return '\ufeff'+[['FlockVault grow-out planner',report.asOf,'Review age '+report.weeks+' weeks'],['Planning threshold only; not a breeding, sale or housing eligibility decision. Hatch-group counts are original recorded counts, not current birds.'],[],['Record kind','Name','Bird ID','Species','Breed','Sex','Housing','Hatch date','Date source','Age days','Review date','Review status','Original hatch count','Data issue'],...a.map(r=>['Individual',r.name,r.birdId,r.species,r.breed,r.sex,r.housing,r.hatch,r.source,r.age,r.review,labels[r.state],'',r.issue]),...b.map(r=>['Hatch group reference',r.name,'',r.species,r.breed,r.sex,r.housing,r.hatch,r.source,r.age,r.review,labels[r.state],r.originalCount,r.issue])].map(r=>r.map(csvCell).join(',')).join('\r\n');}
+function init(getBridge){
+ const $=id=>document.getElementById(id),panel=$('fv570Panel');if(!panel)return null;
+ let signed=false,scope=null,serial=0,loading=false,report=null,rows=null;
+ const get=()=>{const b=getBridge();return signed&&b?.manager===true&&b?.api&&b?.ctx?.farm_id&&b?.me?.id?b:null;};
+ const same=b=>{const x=get();return !!x&&x.api===b.api&&x.ctx.farm_id===b.ctx.farm_id&&x.me.id===b.me.id;};
+ const say=s=>$('fv570Status').textContent=s;
+ const el=(p,t,v)=>{const e=document.createElement(t);e.textContent=String(v??'');p.append(e);return e;};
+ function clear(){rows=null;report=null;$('fv570Report').hidden=true;for(const k of ['Metrics','Individuals','Groups','Quality'])$('fv570'+k).replaceChildren();$('fv570CSV').disabled=true;}
+ function buttons(){$('fv570Refresh').disabled=!scope||loading;$('fv570CSV').disabled=loading||!report;}
+ function reset(){serial++;scope=null;loading=false;clear();$('fv570Search').value='';$('fv570State').value='all';$('fv570Species').replaceChildren(new Option('All species','all'));$('fv570Weeks').value='16';$('fv570Horizon').value='30';say('Refresh to load actual farm records.');buttons();}
+ function sync(active){signed=!!active;const b=get();panel.hidden=!b;if(!b){if(scope)reset();return;}if(!scope||!same(scope)){reset();scope=b;buttons();}}
+ const filters=()=>({species:$('fv570Species').value,state:$('fv570State').value,search:$('fv570Search').value});
+ function table(id,items,group){const host=$(id);host.replaceChildren();if(!items.length){el(host,'p','No matching records.');return;}for(const r of items.slice(0,150)){const card=el(host,'article','');card.className='fv570-row';const h=el(card,'div','');h.className='fv570-top';el(h,'strong',r.name+(group?'':' · '+r.birdId));const state=el(h,'span',labels[r.state]);state.className='fv570-pill '+r.state;el(card,'p',r.species+' · '+r.breed+(group?'':' · '+r.sex)+' · '+r.housing);el(card,'p','Hatch date: '+(r.hatch||'Not recorded')+' · '+r.source+' · Age: '+displayAge(r.age)+(r.review?' · Review on '+r.review:''));if(group)el(card,'p','Original recorded hatch count: '+(r.originalCount??'Not valid')+' (not a current inventory count)');if(r.issue)el(card,'p',r.issue).className='fv570-issue';}
+ if(items.length>150)el(host,'p','Showing 150 of '+items.length+'. Filter or export to view all.');}
+ function draw(){if(!scope||!same(scope)||!rows){clear();buttons();return;}try{report=calculate(rows,today(),{weeks:Number($('fv570Weeks').value),horizon:Number($('fv570Horizon').value)});}catch(e){report=null;$('fv570Report').hidden=true;say(e.message);buttons();return;}
+ const species=$('fv570Species'),old=species.value;species.replaceChildren(new Option('All species','all'));for(const v of [...new Set([...report.individual,...report.cohorts].map(x=>x.species))].sort())species.add(new Option(v,v));species.value=[...species.options].some(x=>x.value===old)?old:'all';
+ $('fv570Report').hidden=false;const [birds,groups]=filtered(report,filters());const totals=$('fv570Metrics');totals.replaceChildren();for(const [label,n] of [['Individual birds shown',birds.length],['At / past review age',birds.filter(x=>x.state==='due').length],['Coming up',birds.filter(x=>x.state==='soon').length],['Dates to review',birds.filter(x=>x.state==='unknown').length]]){const c=el(totals,'div','');el(c,'small',label);el(c,'strong',n);}
+ table('fv570Individuals',birds,false);table('fv570Groups',groups,true);$('fv570Quality').textContent=report.quality.excluded+' inactive, trash or practice records excluded · '+report.quality.unknown+' individual date(s) missing/invalid · '+report.quality.conflicts+' conflicting dates · '+report.quality.invalidGroups+' hatch group reference(s) needing review. Ages use recorded dates, never registration date.';
+ say('Refreshed '+report.asOf+' · '+report.individual.length+' active individual profiles · '+report.cohorts.length+' hatch group references.');buttons();}
+ async function page(b,run){const out=[],ids=new Set();for(let i=0;i<30000;i+=500){if(!same(b)||serial!==run)throw Error('Farm changed.');const q=await b.api.from('farm_records').select('id,farm_id,record_type,payload').eq('farm_id',b.ctx.farm_id).in('record_type',['bird','hatch','pen']).order('id',{ascending:true}).range(i,i+499);if(!same(b)||serial!==run)throw Error('Farm changed.');if(q.error)throw q.error;if(!Array.isArray(q.data))throw Error('Incomplete records.');for(const r of q.data){if(r.farm_id!==b.ctx.farm_id||!r.id||ids.has(r.id))throw Error('Farm data changed during refresh; retry.');ids.add(r.id);out.push(r);}if(q.data.length<500)return out;}throw Error('Record limit reached; incomplete report not shown.');}
+ async function refresh(){const b=scope;if(!b||!same(b)||loading)return;const run=++serial;clear();loading=true;say('Loading bird profiles, hatch group references and housing…');buttons();try{const r=await page(b,run);if(!same(b)||serial!==run)return;rows=r;draw();}catch(e){if(same(b)&&serial===run){clear();say('Could not load complete report: '+(e.message||e));}}finally{if(same(b)&&serial===run){loading=false;buttons();}}}
+ $('fv570Refresh').onclick=refresh;for(const k of ['Weeks','Horizon','Species','State'])$('fv570'+k).onchange=draw;$('fv570Search').oninput=draw;
+ $('fv570Edit').onclick=()=>{if(scope&&same(scope)){root.fv46Navigate?.('fvRenameBirdPanel');$('fvRenameLoad')?.click();}};$('fv570Nursery').onclick=()=>{if(scope&&same(scope))root.fv46Navigate?.('nurseryPanel');};
+ $('fv570CSV').onclick=()=>{if(!report||loading||!scope||!same(scope))return;const u=URL.createObjectURL(new Blob([csv(report,filters())],{type:'text/csv;charset=utf-8'})),a=document.createElement('a');a.href=u;a.download='FlockVault-growout-'+report.asOf+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);};
+ root.fv570GrowoutRefresh=refresh;return {sync,refresh};
+}
+if(typeof module!=='undefined')module.exports={calculate,filtered,csv,day,displayAge,init};else root.fvInitGrowoutCenter=init;
+})(typeof window==='undefined'?globalThis:window);

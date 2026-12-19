@@ -1,0 +1,4 @@
+const fs=require('node:fs'),assert=require('node:assert/strict');
+const html=fs.readFileSync('index.html','utf8'),nav=html.match(/<script id="fv46script">([\s\S]*?)<\/script>/)?.[1],split=html.match(/<script id="fv483split">([\s\S]*?)<\/script>/)?.[1];assert(nav&&nav.includes('fvInitGrowoutCenter?.(bridge)'));assert(html.includes('id="fv570Panel"')&&html.includes('fvFamilyCenterPanel'),'planner or concurrent family tab missing');
+const clean=html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,'').replace(/<\/body>\s*<\/html>\s*$/i,'');
+fs.writeFileSync('tests/phase570-growout-fixture.generated.html',clean+'<pre id="qa-result">Running</pre><script src="../growout-center.js"></script><script src="../quick-log.js"></script><script src="phase570-mock.js"></script><script>'+split+'</script><script>'+nav+'</script><script src="phase570-browser.js"></script></body></html>');
