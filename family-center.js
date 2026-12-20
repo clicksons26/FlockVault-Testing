@@ -1,4 +1,4 @@
-/* FlockVault Phase 56.2.1 — private companion animal photos and health history. */
+/* FlockVault Phase 56.2.2 — private puppy mortality and litter history. */
 (() => {
   'use strict';
   const panel = document.getElementById('fvFamilyCenterPanel');
@@ -27,7 +27,7 @@
   const imageUrls=new Map(),imageObservers=new Set();
   let photos=[],photosReady=false,photoSubject='',logSubject='',logType='All';
   const panelTitle=panel.querySelector('h2');
-  if(panelTitle)panelTitle.textContent='🌿 Farm & Family · Phase 56.2.1';
+  if(panelTitle)panelTitle.textContent='🌿 Farm & Family · Phase 56.2.2';
   const photoStyle=document.createElement('style');
   photoStyle.textContent='#fvFamilyCenterPanel .fvfamily-photo{display:block;width:100%;height:170px;object-fit:cover;border-radius:9px;background:#e5ece2;margin:8px 0}#fvFamilyCenterPanel .fvfamily-photo-full{height:auto;max-height:380px;object-fit:contain}#fvFamilyCenterPanel .fvfamily-health-list{display:grid;gap:8px;margin:10px 0}#fvFamilyCenterPanel .fvfamily-due{border-left:4px solid #b89436}#fvFamilyCenterPanel .fvfamily-late{border-left:4px solid #a94a3f}#fvFamilyCenterPanel .fvfamily-fields{min-width:0}';
   panel.prepend(photoStyle);
@@ -157,7 +157,7 @@
     for(const r of records.filter(isActive)){
       const d=r.detail||{};
       if(r.kind==='pet'&&validDate(d.vet_date))due.push({r,date:d.vet_date,time:d.vet_time,label:'Next vet visit',subject:nice(r)});
-      if(r.kind==='event'&&isActive(byId(r.parent_id)||{archived_at:true})){
+      if(r.kind==='event'&&isActive(byId(r.parent_id)||{archived_at:true})&&!isDeceased(byId(r.parent_id))){
         if(d.status==='Planned'&&validDate(r.entry_date))due.push({r,date:r.entry_date,time:d.event_time,label:r.label,subject:subjectName(r.parent_id)});
         if(d.status!=='Canceled'&&d.due_status!=='Done'&&validDate(d.next_due_date))due.push({r,date:d.next_due_date,time:d.next_due_time,label:d.follow_up||'Follow-up: '+r.label,subject:subjectName(r.parent_id)});
       }
@@ -212,6 +212,16 @@
   const byId = id=>records.find(r=>r.id===id);
   const isActive = r=>!r.archived_at;
   const active = kind=>records.filter(r=>r.kind===kind&&isActive(r));
+  const isDeceased = r=>r?.kind==='puppy'&&r.detail?.placement==='Deceased';
+  const isRehomed = r=>r?.kind==='puppy'&&r.detail?.placement==='Rehomed';
+  const inLitter = r=>r.kind==='puppy'&&isActive(r)&&!isDeceased(r)&&!isRehomed(r);
+  const litterPuppies = id=>active('puppy').filter(r=>r.parent_id===id);
+  function litterCounts(r){
+    const puppies=litterPuppies(r.id),deceased=puppies.filter(isDeceased).length,rehomed=puppies.filter(isRehomed).length;
+    const raw=r.detail?.count,born=raw!==''&&raw!=null?Number(raw):NaN;
+    const countKnown=!!r.entry_date&&Number.isInteger(born)&&born>=puppies.length;
+    return {puppies,deceased,rehomed,born:countKnown?born:null,living:countKnown?born-deceased:puppies.length-deceased,atHome:countKnown?born-deceased-rehomed:puppies.filter(inLitter).length};
+  }
   const hasChild = id=>records.some(r=>r.parent_id===id&&isActive(r));
   function detailLine(parent,label,value) {
     if(value===undefined||value===null||value==='')return;
@@ -220,7 +230,7 @@
   }
   function summary() {
     const wrap=$('fvFamilySummary');wrap.replaceChildren();
-    [['Pets',active('pet').length],['Litters',active('litter').length],['Puppies',active('puppy').length],['Rehomed',active('puppy').filter(r=>r.detail?.placement==='Rehomed').length]].forEach(([label,n])=>{
+    [['Pets',active('pet').length],['Litters',active('litter').length],['Active puppies',active('puppy').filter(inLitter).length],['Rehomed',active('puppy').filter(isRehomed).length],['Deceased',active('puppy').filter(isDeceased).length]].forEach(([label,n])=>{
       const c=make('div',undefined,wrap);c.className='fvfamily-stat';make('strong',n,c);make('span',label,c);
     });
   }
@@ -253,7 +263,15 @@
     } else if(r.kind==='litter'){
       detailLine(el,'Mother',nice(byId(r.parent_id)));detailLine(el,'Birth date',r.entry_date);
       if(r.entry_date&&ageDays(r.entry_date)>=0)detailLine(el,'Age',ageDays(r.entry_date)+' days');
-      detailLine(el,'Expected or actual count',d.count);detailLine(el,'Tracked puppies',active('puppy').filter(x=>x.parent_id===r.id).length);
+      const stats=litterCounts(r);
+      detailLine(el,r.entry_date?'Born (recorded)':'Expected count',d.count);
+      if(r.entry_date||stats.puppies.length){
+        detailLine(el,stats.born!==null?'Living (born minus recorded losses)':'Living puppies tracked',stats.living);
+        detailLine(el,stats.born!==null?'Active in litter':'Active puppies tracked',stats.atHome);
+        detailLine(el,'Deceased',stats.deceased);detailLine(el,'Rehomed',stats.rehomed);
+      }
+      detailLine(el,'Puppy records',stats.puppies.length);
+      if(stats.born!==null&&stats.puppies.length<stats.born)make('p','Counts include puppies not yet individually recorded.',el).className='muted';
       detailLine(el,'Sire / breed notes',d.sire);detailLine(el,'Expected due date',d.due_date);detailLine(el,'Litter state',d.status);
       const handoff=plusDays(r.entry_date,56);
       if(handoff)detailLine(el,'8-week planning date',handoff+' · vet and readiness checks still required');
@@ -261,6 +279,7 @@
       const litter=byId(r.parent_id);
       detailLine(el,'Litter',nice(litter));detailLine(el,'Name',d.name);detailLine(el,'Sex',d.sex);
       detailLine(el,'Markings',d.markings);detailLine(el,'Placement',d.placement||'Undecided');detailLine(el,'Family / adopter',d.adopter);
+      if(isDeceased(r)){detailLine(el,'Date of passing',d.deceased_date||'Not recorded');detailLine(el,'Passing notes',d.deceased_notes);make('p','Remembered in litter history. Individual care reminders are inactive.',el).className='muted';}
       detailLine(el,'Vet clearance',d.vet_clearance||'Pending');detailLine(el,'Independent eating',d.eating||'Not checked');detailLine(el,'Go-home date',d.go_home);
       const weights=active('event').filter(x=>x.parent_id===r.id&&x.detail?.event_type==='Weight'&&Number(x.detail?.weight_g)>0).sort((a,b)=>(b.entry_date||'').localeCompare(a.entry_date||'')||b.created_at.localeCompare(a.created_at));
       if(weights[0])detailLine(el,'Latest weight',weightText(weights[0].detail)+' · '+displayDate(weights[0].entry_date));
@@ -285,7 +304,10 @@
       if(r.kind==='pet'){
         button(actions,'+ Litter',()=>openForm('litter',r.id),true);
       }
-      if(r.kind!=='event'){
+      if(r.kind==='puppy'&&!isDeceased(r)){
+        button(actions,'Mark as deceased',()=>openMortality(r),true);
+      }
+      if(r.kind!=='event'&&!isDeceased(r)){
         button(actions,r.kind==='puppy'?'+ Weight / care log':'+ Care / milestone',()=>openForm('event',r.id),true);
       }
       button(actions,'Archive',()=>archive(r,true),true);
@@ -307,8 +329,19 @@
     else if(activeLitter){
       const lit=byId(activeLitter);
       if(!lit){activeLitter='';return render();}
-      card(lit,list);const h=make('h3','Puppies',list);h.className='fvfamily-heading';
-      rows=records.filter(r=>r.kind==='puppy'&&r.parent_id===activeLitter&&eligible(r)).sort((a,b)=>a.label.localeCompare(b.label,undefined,{numeric:true}));
+      card(lit,list);
+      const puppies=records.filter(r=>r.kind==='puppy'&&r.parent_id===activeLitter&&eligible(r)).sort((a,b)=>a.label.localeCompare(b.label,undefined,{numeric:true}));
+      const living=puppies.filter(inLitter);
+      make('h3','Active puppies ('+living.length+')',list).className='fvfamily-heading';
+      if(!living.length)make('p',q?'No matching active puppies.':'No active individual puppies recorded.',list).className='muted';
+      else{const grid=make('div',undefined,list);grid.className='grid';for(const r of living)card(r,grid);}
+      for(const [label,items] of [['Rehomed puppies',puppies.filter(r=>!r.archived_at&&isRehomed(r))],['Remembered puppies · deceased',puppies.filter(r=>!r.archived_at&&isDeceased(r))],['Archived puppy records',puppies.filter(r=>r.archived_at)]]){
+        if(!items.length)continue;
+        const section=make('details',undefined,list);section.className='card';section.open=!!q;
+        make('summary',label+' ('+items.length+')',section);
+        const grid=make('div',undefined,section);grid.className='grid';for(const r of items)card(r,grid);
+      }
+      return;
     } else rows=records.filter(r=>r.kind==='litter'&&eligible(r));
     if(!rows.length){
       const e=make('p',q?'No matching records.':({pets:'No pets yet. Add a dog or cat to begin.',litters:activeLitter?'No puppies tracked yet. Add individuals or create numbered IDs from the litter count.':'No litters yet. Add a mother in Dogs & cats first.',logs:'No care or weight entries yet.'}[view]),list);
@@ -335,6 +368,16 @@
     let allowed=k==='litter'?['pet']:k==='puppy'?['litter']:['pet','litter','puppy'];
     return [['','Choose a record'],...records.filter(x=>allowed.includes(x.kind)&&(!x.archived_at||x.id===r?.parent_id)).map(x=>[x.id,nice(x)+' ('+typeLabels[x.kind]+')'])];
   }
+  function openMortality(r){
+    if(!loaded||busy||!r||r.archived_at||isDeceased(r))return;
+    formKind='mortality';editRecord=r;$('fvFamilyFields').replaceChildren();
+    $('fvFamilyFormTitle').textContent='Mark '+nice(r)+' as deceased';
+    const date=field('deceased_date','Date of passing','date',today(),[],true);date.max=today();
+    const lit=byId(r.parent_id);if(lit?.entry_date)date.min=lit.entry_date;
+    field('deceased_notes','Passing notes / cause (optional)','textarea','');
+    make('p','This preserves the puppy’s photos, weight and care history, removes it from the active litter and stops individual care reminders from appearing.',$('fvFamilyFields')).className='muted';
+    $('fvFamilyForm').hidden=false;$('fvFamilyForm').scrollIntoView({block:'start',behavior:'smooth'});
+  }
   function openForm(kind,parent='',r=null) {
     if(!loaded||busy)return;
     if(kind!=='pet'&&parentOptions(kind,r).length===1){notice('Add the linked animal or litter first.',true);return;}
@@ -350,7 +393,12 @@
     }else if(kind==='litter'){
       f('entry_date','Birth date (leave blank if not born)','date',r?.entry_date||'');f('due_date','Expected due date (if known)','date');f('count','Puppies / kittens expected or born','number',d.count??'');f('sire','Sire / breed notes');f('status','Litter status','select',d.status||'Born',['Planned','Pregnant','Born','Weaning','Complete']);
     }else if(kind==='puppy'){
-      f('name','Name (optional)');f('sex','Sex (mark preliminary when uncertain)','select',d.sex||'Unknown',['Unknown','Female (preliminary)','Male (preliminary)','Female','Male']);f('markings','Collar / coat markings');f('placement','Placement','select',d.placement||'Undecided',['Undecided','Keep','Available','Reserved','Rehomed','Deceased']);f('adopter','Family / adopter (private)');f('vet_clearance','Vet clearance','select',d.vet_clearance||'Pending',['Pending','Cleared','Not cleared']);f('eating','Independent eating','select',d.eating||'Not checked',['Not checked','Not yet','Yes']);f('go_home','Actual / planned go-home date','date');
+      f('name','Name (optional)');f('sex','Sex (mark preliminary when uncertain)','select',d.sex||'Unknown',['Unknown','Female (preliminary)','Male (preliminary)','Female','Male']);f('markings','Collar / coat markings');const placement=f('placement','Placement','select',d.placement||'Undecided',['Undecided','Keep','Available','Reserved','Rehomed','Deceased']);f('adopter','Family / adopter (private)');f('vet_clearance','Vet clearance','select',d.vet_clearance||'Pending',['Pending','Cleared','Not cleared']);f('eating','Independent eating','select',d.eating||'Not checked',['Not checked','Not yet','Yes']);f('go_home','Actual / planned go-home date','date');
+      const passingDate=f('deceased_date','Date of passing','date',d.deceased_date||'');passingDate.max=today();
+      const passingNotes=f('deceased_notes','Passing notes / cause (optional)','textarea');
+      const hint=make('p','The puppy will remain in history, with photos and care logs. Individual care reminders will no longer be shown.',$('fvFamilyFields'));hint.className='muted';
+      const togglePassing=()=>{const deceased=placement.value==='Deceased';passingDate.parentElement.hidden=passingNotes.parentElement.hidden=hint.hidden=!deceased;passingDate.required=deceased&&!isDeceased(r);passingDate.disabled=!deceased;passingNotes.disabled=!deceased;};
+      placement.addEventListener('change',()=>{if(placement.value==='Deceased'&&!passingDate.value&&!isDeceased(r))passingDate.value=today();togglePassing();});togglePassing();
     }else{
       const type=f('event_type','Entry type','select',d.event_type||'Weight',['Weight','Vet visit','Medication','Vaccination','Deworming','Milestone','Observation','Training']);
       f('entry_date','Date','date',r?.entry_date||today(),[],true);f('event_time','Time (Central Time, optional)','time');
@@ -397,6 +445,19 @@
     e.preventDefault();if(busy||!formKind)return;
     const kind=formKind, old=editRecord;
     const fd=new FormData($('fvFamilyForm'));const values=Object.fromEntries(fd.entries());
+    if(kind==='mortality'){
+      const lit=byId(old?.parent_id),date=values.deceased_date,notes=String(values.deceased_notes||'').trim();
+      if(!old||!lit||old.archived_at||isDeceased(old)||!validDate(date)||date>today()||(lit.entry_date&&date<lit.entry_date)){
+        notice('Choose a valid passing date between the litter birth date and today.',true);return;
+      }
+      if(!window.confirm('Mark '+nice(old)+' as deceased? The puppy’s record and history will be preserved.'))return;
+      await transact(async s=>{
+        let q=s.api.from(table).update({detail:{...old.detail,placement:'Deceased',deceased_date:date,deceased_notes:notes},updated_at:new Date().toISOString()}).eq('id',old.id).eq('user_id',s.uid).eq('kind','puppy');
+        if(old.updated_at)q=q.eq('updated_at',old.updated_at);
+        const {data,error}=await q.select('id').single();if(error||!data)throw error||Error('No saved record');
+      },'Puppy saved in litter history. Active count and care reminders updated.',()=>{clearForm();view='litters';activeLitter=lit.id;});
+      return;
+    }
     const label=String(values.label||'').trim();
     if(!label){notice('Enter a name or ID.',true);return;}
     const parent=kind==='pet'?null:currentParent(kind,values.parent_id);
@@ -414,12 +475,23 @@
         notice('To mark a puppy rehomed, confirm its birth date, actual go-home date at or after eight weeks and no later than today, vet clearance and independent eating.',true);return;
       }
     }
+    if(kind==='puppy'){
+      if(values.placement==='Deceased'){
+        if((!isDeceased(old)&&!values.deceased_date)||(values.deceased_date&&(!validDate(values.deceased_date)||values.deceased_date>today()||(parent.entry_date&&values.deceased_date<parent.entry_date)))){
+          notice('Choose a valid passing date between the litter birth date and today.',true);return;
+        }
+        if(!isDeceased(old)&&!window.confirm('Mark '+label+' as deceased? The puppy will stay in litter history but leave the active count and individual reminders.'))return;
+      }else{
+        if(isDeceased(old)&&!window.confirm('Change the deceased status for '+label+'? This is for correcting the record and may reactivate reminders.'))return;
+        values.deceased_date='';values.deceased_notes='';
+      }
+    }
     if(kind==='event'&&old?.detail?.review_day&&values.event_type==='Milestone')values.review_day=old.detail.review_day;
-    const row={kind,parent_id:parent?.id||null,parent_kind:parent?.kind||null,label,entry_date:date,detail:values,updated_at:new Date().toISOString()};
+    const row={kind,parent_id:parent?.id||null,parent_kind:parent?.kind||null,label,entry_date:kind==='puppy'?old?.entry_date||null:date,detail:kind==='puppy'?{...old?.detail,...values}:values,updated_at:new Date().toISOString()};
     await transact(async s=>{
       const query=old?s.api.from(table).update(row).eq('id',old.id).eq('user_id',s.uid):s.api.from(table).insert({...row,user_id:s.uid});
       const {data,error}=await query.select('id').single();if(error||!data)throw error||Error('No saved record');
-    },old?'Record updated.':'Record saved.',()=>{clearForm();if(kind==='puppy'){view='litters';activeLitter=parent.id;}else if(kind==='event'){view='logs';logSubject=parent.id;logType='All';}else if(kind==='litter'){view='litters';activeLitter='';}else view='pets';});
+    },kind==='puppy'&&values.placement==='Deceased'?'Puppy saved in litter history. Active count and care reminders updated.':old?'Record updated.':'Record saved.',()=>{clearForm();if(kind==='puppy'){view='litters';activeLitter=parent.id;}else if(kind==='event'){view='logs';logSubject=parent.id;logType='All';}else if(kind==='litter'){view='litters';activeLitter='';}else view='pets';});
   }
   async function archive(r,on) {
     if(on&&hasChild(r.id)){notice('Archive linked active records first to preserve their history.',true);return;}
@@ -477,3 +549,4 @@
   window.fvFamilyRefresh=()=>{sync();refresh();};
   setInterval(sync,300);sync();
 })();
+
