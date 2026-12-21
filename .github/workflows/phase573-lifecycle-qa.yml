@@ -1,0 +1,38 @@
+name: Phase 57.3 breeding activation QA
+on:
+  push:
+    branches: [phase573-lifecycle-dev]
+permissions:
+  contents: read
+jobs:
+  season:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Model and syntax checks
+        run: |
+          node --check breeding-planner.js
+          node --check service-worker.js
+          node tests/test-phase573-lifecycle.cjs
+          node tests/test-season-command-center.cjs
+          node tests/test-breeding-planner.cjs
+          node tests/test-growout-center.cjs
+      - name: Desktop and mobile synthetic browser checks
+        run: |
+          set -eu
+          node tests/build-phase573-browser.cjs
+          node tests/build-phase572-browser.cjs
+          node tests/build-phase571-browser.cjs
+          python3 -m http.server 8765 --bind 127.0.0.1 >/tmp/fv572-http.log 2>&1 &
+          server=$!
+          trap 'kill "$server" || true' EXIT
+          for i in 1 2 3 4 5; do curl -fsS http://127.0.0.1:8765/tests/phase572-season-fixture.generated.html >/dev/null && break; sleep 1; done
+          for fixture in phase573-lifecycle-fixture.generated.html phase572-season-fixture.generated.html phase571-breeding-fixture.generated.html; do
+            for size in 1280,900 390,844; do
+              profile=$(mktemp -d)
+              timeout 45s google-chrome --headless --no-sandbox --disable-dev-shm-usage --disable-background-networking --user-data-dir="$profile" --window-size="$size" --virtual-time-budget=20000 --dump-dom "http://127.0.0.1:8765/tests/$fixture" >/tmp/fv572-dom.html 2>/tmp/fv572-chrome.log
+              python3 -c 'import re,sys; h=open("/tmp/fv572-dom.html").read(); m=re.search(r"<pre id=\"qa-result\"[^>]*>.*?</pre>",h,re.S); print(m.group(0) if m else "No QA result"); sys.exit(0 if m and "data-qa-result=\"pass\"" in h else 1)'
+              rm -rf "$profile"
+            done
+          done
