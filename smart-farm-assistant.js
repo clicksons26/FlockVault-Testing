@@ -341,6 +341,37 @@ function boot(){
  const nsQuietStart=field('Quiet hours start','input',nsTiming);nsQuietStart.type='time';
  const nsQuietEnd=field('Quiet hours end','input',nsTiming);nsQuietEnd.type='time';
  const nsSave=btn('Save notification preferences',nsPanel,()=>saveNotificationSettings());
+ const previewBox=node('details',undefined,nsPanel);
+ node('summary','📅 Schedule preview · Phase 56.3.3A BETA',previewBox);
+ node('p','See the next 30 days of possible alerts from saved settings and current farm and family records. Preview only: nothing is queued or sent.',previewBox);
+ const previewLoad=btn('Preview upcoming notifications',previewBox,()=>previewSchedules());
+ const previewStatus=node('p','',previewBox);previewStatus.setAttribute('role','status');
+ const previewList=node('div',undefined,previewBox);previewList.style.cssText='display:grid;gap:8px;max-height:480px;overflow:auto';
+ function clearPreview(){previewList.replaceChildren();previewStatus.textContent='';}
+ async function previewSchedules(){
+  if(nsBusy||!nsLoaded||!identity)return;const id=identity,t=++nsToken,b=bridge();if(!b)return;
+  nsBusy=true;clearPreview();previewStatus.textContent='Calculating alerts from saved records…';nsControls();
+  try{
+   const {data,error}=await b.api.functions.invoke('fv-schedule-preview',{body:{accountId:b.me.id,farmId:b.ctx.farm_id}});
+   if(!nsCurrent(id,t))return;
+   if(error||!data||data.schedulerActive!==false||!Array.isArray(data.items)||!Number.isInteger(data.total))throw Error('Preview was not confirmed.');
+   previewStatus.textContent=data.total+' possible alerts in the next 30 days · '+(data.masterEnabled?'Future alerts preference is on.':'Future alerts preference is off.')+' Nothing will be sent.';
+   const format=new Intl.DateTimeFormat('en-US',{timeZone:'America/Chicago',dateStyle:'medium',timeStyle:'short'});
+   for(const a of data.items){
+    if(!a||typeof a.sendAt!=='string'||!Number.isFinite(Date.parse(a.sendAt)))continue;
+    const r=node('div',undefined,previewList);r.className='card';
+    node('strong',String(a.label||'Reminder')+' · '+String(a.subject||'Saved record'),r);
+    node('p',format.format(new Date(a.sendAt))+' CT'+(a.quietAdjusted?' · adjusted for quiet hours':'')+(a.category==='vet'?' · '+a.leadHours+' hours before appointment':''),r);
+   }
+   if(!data.items.length)node('p','No upcoming alerts in the supported categories. Add a dated record or check your saved preferences.',previewList);
+   if(data.total>data.items.length)node('p','Showing first '+data.items.length+' alerts.',previewList);
+   if(data.notes?.missingTime)node('p',data.notes.missingTime+' vet date(s) need an appointment time.',previewList);
+   if(data.notes?.quietSkipped)node('p',data.notes.quietSkipped+' alert(s) skipped because quiet hours would delay them past their due time.',previewList);
+   if(data.notes?.invalidTime)node('p',data.notes.invalidTime+' alert(s) have an invalid or skipped local time.',previewList);
+   node('p','This preview supports incubation, veterinary appointments, entered medication/vaccination dates and puppy milestones. Chores, feed and overdue summaries are not scheduled yet.',previewList).className='muted';
+  }catch(e){if(nsCurrent(id,t)){clearPreview();previewStatus.textContent='Unable to calculate this preview. No notification was sent.';}}
+  finally{if(nsCurrent(id,t)){nsBusy=false;nsControls();}}
+ }
  node('h4','Connected devices',nsPanel);
  node('p','Only connect a private device you control. Device enrollment persists across closing the app; remove the device before sharing it or switching accounts. Removing a device stops future scheduled alerts to it; it does not change browser notification permission.',nsPanel).className='muted';
  const nsList=node('div',undefined,nsPanel);
@@ -350,14 +381,14 @@ function boot(){
  let nsLoaded=false,nsBusy=false,nsPrepared=null,nsToken=0,nsRows=[],nsButtons=[];
  function nsControls(){
   const visible=betaPush&&!!identity, ready=visible&&nsLoaded&&!nsBusy;
-  nsLoad.disabled=!visible||nsBusy;nsSave.disabled=!ready;nsPanel.hidden=!nsLoaded;
+  nsLoad.disabled=!visible||nsBusy;nsSave.disabled=!ready;previewLoad.disabled=!ready;nsPanel.hidden=!nsLoaded;
   const allowed=ready&&notificationCapability(root)==='granted';
   nsPrepare.disabled=!allowed;nsEnroll.disabled=!allowed||!nsPrepared;
   for(const e of [nsMaster,...Object.values(nsCats),nsLock,nsVet1,nsVet2,nsBills,nsMorning,nsQuietStart,nsQuietEnd,nsDeviceName])e.disabled=!ready;
   for(const e of nsButtons)e.disabled=!ready;
  }
  function nsCurrent(id,t){return !!id&&t===nsToken&&identity===id&&scope(bridge())===id;}
- function resetNotificationSettings(){nsToken++;nsLoaded=false;nsBusy=false;nsPrepared=null;nsRows=[];nsButtons=[];nsList.replaceChildren();nsStatus.textContent='';nsDeviceName.value='';nsPanel.hidden=true;}
+ function resetNotificationSettings(){clearPreview();nsToken++;nsLoaded=false;nsBusy=false;nsPrepared=null;nsRows=[];nsButtons=[];nsList.replaceChildren();nsStatus.textContent='';nsDeviceName.value='';nsPanel.hidden=true;}
  function nsApply(result,applyPrefs=true){
   const s=result.settings;
   if(!s||typeof s.enabled!=='boolean'||!s.categories||!Array.isArray(result.devices)||result.schedulerActive!==false)throw Error('Notification settings were not confirmed.');
@@ -384,11 +415,11 @@ function boot(){
   finally{if(nsCurrent(id,t)){nsBusy=false;nsControls();}}
  }
  async function loadNotificationSettings(){
-  nsPrepared=null;
+  clearPreview();nsPrepared=null;
   await nsAction(b=>pushInvoke(b.api,{action:'settings',accountId:b.me.id}),'Loading your notification settings…','Settings loaded. Automatic reminders are not active.');
  }
  async function saveNotificationSettings(){
-  if(!nsLoaded)return;
+  if(!nsLoaded)return;clearPreview();
   const settings={enabled:nsMaster.checked===true,categories:Object.fromEntries(Object.entries(nsCats).map(([k,v])=>[k,v.checked===true])),lockdownDays:Number(nsLock.value),vetHoursFirst:Number(nsVet1.value),vetHoursSecond:Number(nsVet2.value),billsDays:Number(nsBills.value),morning:nsMorning.value,quietStart:nsQuietStart.value,quietEnd:nsQuietEnd.value,timezone:'America/Chicago'};
   await nsAction(b=>pushInvoke(b.api,{action:'save-settings',accountId:b.me.id,settings}),'Saving your notification preferences…','Preferences saved privately. Automatic reminders are not active.');
  }
