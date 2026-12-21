@@ -435,6 +435,33 @@ function boot(){
   if(nsBusy||!nsLoaded||!root.confirm('Send ONE generic scheduled test to this private device while BETA is closed?'))return;
   return pilotRequest('queue',{id:root.crypto.randomUUID(),consent:true});
  }
+ const vetBox=node('details',undefined,nsPanel);
+ node('summary','🐾 Vet alert rehearsal · Phase 56.3.4A BETA',vetBox);
+ node('p','Rehearse the next saved timed pet vet alert. The server checks your appointment and notification preferences again in about 2–3 minutes. This is a dry run: no phone notification will be sent, and no appointments or preferences will be changed.',vetBox);
+ const vetQueue=btn('Start vet alert rehearsal',vetBox,()=>{if(!nsLoaded||nsBusy||!root.confirm('Rehearse the next saved veterinary alert? No phone notification will be sent.'))return;return vetRequest('queue',{consent:true});});
+ const vetCheck=btn('Check vet rehearsal status',vetBox,()=>vetRequest('status'));
+ const vetCancel=btn('Cancel vet rehearsal',vetBox,()=>vetJob?.id?vetRequest('cancel',{id:vetJob.id}):undefined);
+ const vetStatus=node('p','',vetBox);vetStatus.setAttribute('role','status');
+ let vetJob=null;
+ function clearVet(){vetJob=null;vetStatus.textContent='';}
+ const vetTime=x=>new Intl.DateTimeFormat('en-US',{timeZone:'America/Chicago',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}).format(new Date(x))+' CT';
+ async function vetRequest(action,extra={}){
+  if(nsBusy||!nsLoaded||!identity||!betaPush)return;
+  const id=identity,t=++nsToken,b=bridge();if(!b)return;
+  nsBusy=true;vetStatus.textContent='Checking vet rehearsal…';nsControls();
+  try{
+   const {data,error}=await b.api.functions.invoke('fv-vet-rehearsal',{body:{action,accountId:b.me.id,farmId:b.ctx.farm_id,...extra}});
+   if(!nsCurrent(id,t))return;
+   if(error){let msg='Rehearsal not confirmed. Check status before retrying.';try{const d=await error.context?.json();if(typeof d?.error==='string')msg=d.error;}catch{}throw Error(msg);}
+   if(!data||!Object.prototype.hasOwnProperty.call(data,'job'))throw Error('Rehearsal status not confirmed.');
+   vetJob=data.job;
+   if(!vetJob){vetStatus.textContent='No vet rehearsal in this signed-in session.';return;}
+   const labels={pending:'Rehearsal queued. Close BETA without signing out, wait 2–3 minutes, then check its status.',verified:'PASS: The server rechecked your appointment and preferences. The planned alert is still valid.',changed:'SAFE STOP: Your appointment or preferences changed, or the appointment passed. Start a new rehearsal if needed.',canceled:'Rehearsal canceled.',expired:'Rehearsal expired before the server checked it.'};
+   vetStatus.textContent=(labels[vetJob.state]||'Unknown rehearsal status.')+' No phone notification sent.';
+   if(vetJob.appointment_at&&vetJob.planned_send_at)vetStatus.textContent+=' Appointment: '+vetTime(vetJob.appointment_at)+' · planned alert: '+vetTime(vetJob.planned_send_at)+'.';
+  }catch(e){if(nsCurrent(id,t))vetStatus.textContent='Not confirmed: '+String(e?.message||e);}
+  finally{if(nsCurrent(id,t)){nsBusy=false;nsControls();}}
+ }
  node('h4','Connected devices',nsPanel);
  node('p','Only connect a private device you control. Device enrollment persists across closing the app; remove the device before sharing it or switching accounts. Removing a device stops future scheduled alerts to it; it does not change browser notification permission.',nsPanel).className='muted';
  const nsList=node('div',undefined,nsPanel);
@@ -444,14 +471,14 @@ function boot(){
  let nsLoaded=false,nsBusy=false,nsPrepared=null,nsToken=0,nsRows=[],nsButtons=[];
  function nsControls(){
   const visible=betaPush&&!!identity, ready=visible&&nsLoaded&&!nsBusy;
-  nsLoad.disabled=!visible||nsBusy;nsSave.disabled=!ready;previewLoad.disabled=!ready;nsPanel.hidden=!nsLoaded;
+  vetQueue.disabled=!ready||vetJob?.state==='pending';vetCheck.disabled=!ready;vetCancel.disabled=!ready||vetJob?.state!=='pending';nsLoad.disabled=!visible||nsBusy;nsSave.disabled=!ready;previewLoad.disabled=!ready;nsPanel.hidden=!nsLoaded;
   const allowed=ready&&notificationCapability(root)==='granted';
   nsPrepare.disabled=!allowed;nsEnroll.disabled=!allowed||!nsPrepared;pilotQueue.disabled=!allowed||!nsRows.length||['pending','offered','sending'].includes(pilotJob?.state);pilotCheck.disabled=!ready;pilotCancel.disabled=!ready||!pilotJob||!['pending','offered'].includes(pilotJob.state);
   for(const e of [nsMaster,...Object.values(nsCats),nsLock,nsVet1,nsVet2,nsBills,nsMorning,nsQuietStart,nsQuietEnd,nsDeviceName])e.disabled=!ready;
   for(const e of nsButtons)e.disabled=!ready;
  }
  function nsCurrent(id,t){return !!id&&t===nsToken&&identity===id&&scope(bridge())===id;}
- function resetNotificationSettings(){clearPilot();clearPreview();nsToken++;nsLoaded=false;nsBusy=false;nsPrepared=null;nsRows=[];nsButtons=[];nsList.replaceChildren();nsStatus.textContent='';nsDeviceName.value='';nsPanel.hidden=true;}
+ function resetNotificationSettings(){clearVet();clearPilot();clearPreview();nsToken++;nsLoaded=false;nsBusy=false;nsPrepared=null;nsRows=[];nsButtons=[];nsList.replaceChildren();nsStatus.textContent='';nsDeviceName.value='';nsPanel.hidden=true;}
  function nsApply(result,applyPrefs=true){
   const s=result.settings;
   if(!s||typeof s.enabled!=='boolean'||!s.categories||!Array.isArray(result.devices)||result.schedulerActive!==false)throw Error('Notification settings were not confirmed.');
