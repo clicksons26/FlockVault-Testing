@@ -258,6 +258,11 @@ if(typeof module==='object'&&module.exports)module.exports={calculate,shift,loca
 if(!root.document)return;
 // Calendar uses the same reminder rules as the Assistant; no independent ledger.
 root.fv54CalendarSource=Object.freeze({calculate,prefs,good,taskInfo,reminderPayload,saveReminder,completeChore,dueOn,taskDueOn});
+root.fvCancelScheduledPilotBeforeSignOut=async(api)=>{
+ try{if(!betaPushScope(root)||!api)return;const {data,error}=await api.auth.getUser();if(error||!data?.user?.id)return;
+ await Promise.race([api.functions.invoke('fv-scheduled-pilot',{body:{action:'cancel-session',accountId:data.user.id}}),new Promise(resolve=>root.setTimeout(resolve,3000))]);
+ }catch{/* Generic pilot also checks session and membership in the cron job. Never block sign-out. */}
+};
 const doc=root.document;
 function boot(){
  const target=doc.getElementById('commandCenter');if(!target||doc.getElementById('fv526Assistant'))return;
@@ -372,6 +377,64 @@ function boot(){
   }catch(e){if(nsCurrent(id,t)){clearPreview();previewStatus.textContent='Unable to calculate this preview. No notification was sent.';}}
   finally{if(nsCurrent(id,t)){nsBusy=false;nsControls();}}
  }
+ const pilotBox=node('details',undefined,nsPanel);
+ node('summary','🔔 Scheduled background test · Phase 56.3.3B BETA',pilotBox);
+ node('p','Connect this private device below, then request one generic test notification. It is queued on the server for about 2–3 minutes and may arrive while FlockVault is closed. No farm or pet details are sent. This is not automatic reminder delivery.',pilotBox);
+ const pilotQueue=btn('Queue scheduled test',pilotBox,()=>queuePilot());
+ const pilotCheck=btn('Check scheduled test status',pilotBox,()=>pilotRequest('status'));
+ const pilotCancel=btn('Cancel scheduled test',pilotBox,()=>pilotJob?.id?pilotRequest('cancel',{id:pilotJob.id}):undefined);
+ const pilotStatus=node('p','',pilotBox);pilotStatus.setAttribute('role','status');
+ let pilotJob=null;
+ function clearPilot(){pilotJob=null;pilotStatus.textContent='';}
+ function pilotWorkerReady(worker){
+  if(typeof worker?.postMessage!=='function'||typeof root.MessageChannel!=='function')return Promise.resolve(false);
+  return new Promise(resolve=>{
+   const channel=new root.MessageChannel();let done=false;
+   const finish=ok=>{if(done)return;done=true;root.clearTimeout(timer);channel.port1.close();resolve(ok);};
+   const timer=root.setTimeout(()=>finish(false),1800);
+   channel.port1.onmessage=e=>finish(e.data?.type==='fv5633b-ready');
+   try{worker.postMessage({type:'fv5633b-check-ready'},[channel.port2]);}catch{finish(false);}
+  });
+ }
+ async function pilotRequest(action,extra={}){
+  if(nsBusy||!nsLoaded||!identity||!betaPush)return;
+  const id=identity,t=++nsToken,b=bridge();if(!b)return;
+  nsBusy=true;pilotStatus.textContent='Checking scheduled test…';nsControls();
+  try{
+   const payload={action,accountId:b.me.id,farmId:b.ctx.farm_id,...extra};
+   if(action==='queue'){
+    if(notificationCapability(root)!=='granted')throw Error('Enable notifications first.');
+    const expected=betaPushScope(root),reg=await root.navigator.serviceWorker.getRegistration(expected);
+    if(!nsCurrent(id,t))return;
+    if(!reg?.active||reg.scope!==expected)throw Error('Reload BETA to prepare this device.');
+    const ready=await pilotWorkerReady(reg.active);
+    if(!nsCurrent(id,t))return;
+    if(!ready)throw Error('The scheduled-test update has not loaded on this device. Refresh BETA and try again.');
+    const sub=await reg.pushManager.getSubscription();
+    if(!nsCurrent(id,t))return;
+    if(!sub)throw Error('Prepare and connect this device below first.');
+    if(notificationCapability(root)!=='granted')throw Error('Notification permission changed.');
+    payload.subscription=sub.toJSON();
+   }
+   if(!nsCurrent(id,t))return;
+   const {data,error}=await b.api.functions.invoke('fv-scheduled-pilot',{body:payload});
+   if(!nsCurrent(id,t))return;
+   if(error){let msg='Test not confirmed. Check status before retrying.';try{const d=await error.context?.json();if(typeof d?.error==='string')msg=d.error;}catch{}throw Error(msg);}
+   if(!data||!Object.prototype.hasOwnProperty.call(data,'job'))throw Error('Test status not confirmed.');
+   pilotJob=data.job;
+   if(!pilotJob)pilotStatus.textContent='No scheduled test in this signed-in session.';
+   else{
+    const labels={pending:'Scheduled on server. Close BETA now and check notifications in about 2–3 minutes.',offered:'Server started dispatch. Check your notification tray.',sending:'Delivery attempt in progress.',accepted:'Push provider accepted the test. Check your notification tray for actual receipt.',canceled:'Scheduled test canceled.',expired:'Scheduled test expired. No receipt confirmed.',failed:'Scheduled test could not be delivered.',uncertain:'Delivery not confirmed; there is no automatic retry.'};
+    pilotStatus.textContent=labels[pilotJob.state]||'Unknown test status.';
+    if(pilotJob.state==='pending'&&pilotJob.due_at)pilotStatus.textContent+=' Earliest attempt: '+new Intl.DateTimeFormat('en-US',{timeZone:'America/Chicago',hour:'numeric',minute:'2-digit'}).format(new Date(pilotJob.due_at))+' CT.';
+   }
+  }catch(e){if(nsCurrent(id,t))pilotStatus.textContent='Not confirmed: '+String(e?.message||e);}
+  finally{if(nsCurrent(id,t)){nsBusy=false;nsControls();}}
+ }
+ function queuePilot(){
+  if(nsBusy||!nsLoaded||!root.confirm('Send ONE generic scheduled test to this private device while BETA is closed?'))return;
+  return pilotRequest('queue',{id:root.crypto.randomUUID(),consent:true});
+ }
  node('h4','Connected devices',nsPanel);
  node('p','Only connect a private device you control. Device enrollment persists across closing the app; remove the device before sharing it or switching accounts. Removing a device stops future scheduled alerts to it; it does not change browser notification permission.',nsPanel).className='muted';
  const nsList=node('div',undefined,nsPanel);
@@ -383,12 +446,12 @@ function boot(){
   const visible=betaPush&&!!identity, ready=visible&&nsLoaded&&!nsBusy;
   nsLoad.disabled=!visible||nsBusy;nsSave.disabled=!ready;previewLoad.disabled=!ready;nsPanel.hidden=!nsLoaded;
   const allowed=ready&&notificationCapability(root)==='granted';
-  nsPrepare.disabled=!allowed;nsEnroll.disabled=!allowed||!nsPrepared;
+  nsPrepare.disabled=!allowed;nsEnroll.disabled=!allowed||!nsPrepared;pilotQueue.disabled=!allowed||!nsRows.length||['pending','offered','sending'].includes(pilotJob?.state);pilotCheck.disabled=!ready;pilotCancel.disabled=!ready||!pilotJob||!['pending','offered'].includes(pilotJob.state);
   for(const e of [nsMaster,...Object.values(nsCats),nsLock,nsVet1,nsVet2,nsBills,nsMorning,nsQuietStart,nsQuietEnd,nsDeviceName])e.disabled=!ready;
   for(const e of nsButtons)e.disabled=!ready;
  }
  function nsCurrent(id,t){return !!id&&t===nsToken&&identity===id&&scope(bridge())===id;}
- function resetNotificationSettings(){clearPreview();nsToken++;nsLoaded=false;nsBusy=false;nsPrepared=null;nsRows=[];nsButtons=[];nsList.replaceChildren();nsStatus.textContent='';nsDeviceName.value='';nsPanel.hidden=true;}
+ function resetNotificationSettings(){clearPilot();clearPreview();nsToken++;nsLoaded=false;nsBusy=false;nsPrepared=null;nsRows=[];nsButtons=[];nsList.replaceChildren();nsStatus.textContent='';nsDeviceName.value='';nsPanel.hidden=true;}
  function nsApply(result,applyPrefs=true){
   const s=result.settings;
   if(!s||typeof s.enabled!=='boolean'||!s.categories||!Array.isArray(result.devices)||result.schedulerActive!==false)throw Error('Notification settings were not confirmed.');
