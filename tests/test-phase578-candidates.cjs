@@ -1,0 +1,18 @@
+const assert=require('node:assert/strict');
+const {model,candidateReview}=require('../breeding-planner.js');
+const today=new Date().toISOString().slice(0,10),year=today.slice(0,4);
+const r=(id,record_type,payload)=>({id,record_type,payload});
+const bird=(id,name,p={})=>r(id,'bird',{name,breed:'Marans',bloodline:'Copper',...p});
+const link=(id,c,f,m)=>r(id,'hatch',{fv424_parent_link:true,fv424_child_id:c,fv424_father_id:f,fv424_mother_id:m});
+const plan=(id,a,b,p={})=>r(id,'hatch',{fv426_pair_plan:true,fv426_male:a,fv426_female:b,fv571_season:id,fv426_status:'Planned',...p});
+const hatch=(id,pair,hatched,set,fertile,checked,survived,test=false)=>r(id,'hatch',{fv427_plan_event:true,fv427_plan_id:pair,fv427_kind:'hatch',fv427_date:today,fv427_hatched:hatched,fv574_eggs_set:set,fv574_fertile:fertile,fv574_eggs_checked:checked,fv427_survived:survived,fv427_practice:test});
+const rows=[bird('a','Copper Roo',{sex:'Male'}),bird('b','Copper Hen',{sex:'Female'}),bird('c','Other hen',{sex:'Female',bloodline:'Other'}),bird('f','Shared sire',{status:'deceased'}),bird('q1','QA roo'),bird('q2','QA hen'),link('p1','a','f',''),link('p2','b','f',''),plan('pair','a','b',{fv571_line_goal:'Preserve Copper',fv575_goals:{[year]:{bloodline:'Keep heritage line',traits:'Dark eggs'}}}),plan('other','a','c'),plan('practice','q1','q2',{fv426_practice:true}),hatch('h1','pair',8,10,9,10,7),hatch('h2','other',10,20,15,20,8),hatch('h3','practice',1,10,1,10,1,true),r('legacy','hatch',{fv_breeding_pair:true,name:'Old Copper',male:'Copper Roo',female:'Copper Hen'}),r('legacy-result','hatch',{fv_breeding_result:true,pair_id:'legacy',date:today,hatched:10,eggs_set:10,eggs_checked:10,fertile:10,survived:10})];
+const m=model(rows),before=JSON.stringify(rows),d=candidateReview(m,'a','b',{year});
+assert.equal(d.relationship.shared[0].id,'f');assert.equal(d.relationship.direct,false);assert.equal(d.lineMatch,true);assert.equal(d.sexMatch,false);assert.equal(d.A.missing>0,true);
+const p=d.sources[0];assert.equal(p.a.groups,2);assert.equal(p.a.stats.hatchRate.numerator,18);assert.equal(p.a.stats.hatchRate.denominator,30);assert.equal(p.b.stats.hatchRate.numerator,8);assert.equal(p.pair.stats.fertility.numerator,9);assert.equal(p.pair.stats.survivalRate.denominator,8);assert.equal(d.sources[1].a.groups,0);assert.equal(d.sources[1].unidentified,1);
+assert(d.goals.some(g=>g.text.includes('Preserve Copper')));assert(d.goals.some(g=>g.text.includes('Keep heritage line')));
+assert.equal(candidateReview(m,'a','a'),null);assert.equal(candidateReview(m,'a','q1'),null);
+assert.equal(candidateReview(m,'q1','q2',{practice:true}).sources[0].pair.stats.hatchRate.numerator,1);
+assert.equal(candidateReview(m,'a','b',{year:'1901'}).sources[0].pair.stats.entries,0);
+assert.equal(JSON.stringify(rows),before);
+console.log('PASS: exact candidate identity, known shared ancestry, missing roles, recorded bloodline labels, weighted group outcome history, exact-pair history, legacy name-only exclusion, annual text goals, practice isolation, read-only');
