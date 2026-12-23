@@ -21,7 +21,7 @@ function model(rows){
   if(r.record_type==='hatch'&&p.fv427_plan_event===true&&str(p.fv427_plan_id))progress.add(str(p.fv427_plan_id));
   if(r.record_type==='hatch'&&p.fv424_parent_link===true&&!trashed(p)&&!practice(p)&&!yes(p.voided)){const child=str(p.fv424_child_id);if(!child)continue;const set=parents.get(child)||new Set();for(const v of [p.fv424_mother_id,p.fv424_father_id])if(str(v)&&str(v)!==child)set.add(str(v));parents.set(child,set);}
  }
- return {all,birds,testBirds,pens,testPens,parents,plans,progress,actual,events,results};
+ return {all,birds,testBirds,pens,testPens,parents,plans,progress,actual,events,results,records:rows};
 }
 function birdName(m,id){const p=m.all.get(String(id))?.payload;return p?str(p.name||p.birdName||p.bird_name||p.id)||'Unnamed bird':id?'Unavailable bird ('+id+')':'Not selected';}
 function penName(m,id){const p=(m.pens.get(String(id))||m.testPens.get(String(id)))?.payload;return p?str(p.name||p.pen_name||p.label)||'Unnamed pen':id?'Unavailable pen':'Not assigned';}
@@ -434,6 +434,88 @@ function initGoals(panel,getModel,action){
  reset(true);return {draw,reset,say};
 }
 
+// Phase 57.6: reference-only provenance, not a stock movement or pedigree assignment.
+function traceGroups(m,test){return m.plans.filter(r=>present(r.payload)&&practice(r.payload)===test&&lifecycleGroup(r.payload)&&['Active','Ended'].includes(lifecycleGroup(r.payload).state));}
+function traceEggs(m,r){const g=lifecycleGroup(r?.payload);if(!g)return [];return m.events.filter(e=>{const p=e.payload,d=str(p.fv427_date);return present(p)&&p.fv573_group_event===true&&str(p.fv427_plan_id)===str(r.id)&&isPracticeEvent(p)===practice(r.payload)&&p.fv427_kind==='eggs'&&Number.isSafeInteger(p.fv427_eggs)&&p.fv427_eggs>0&&validDate(d)&&d>=g.started&&(!g.ended||d<=g.ended);});}
+function traceBatches(m){return m.records.filter(r=>r.record_type==='hatch'&&r.payload.incubation_batch===true&&present(r.payload)&&!practice(r.payload));}
+function traceBatch(m,b){
+ const events=m.records.filter(r=>r.record_type==='hatch'&&present(r.payload)&&r.payload.incubation_management_event===true&&str(r.payload.batch_id)===str(b.id)).sort((a,z)=>str(a.created_at).localeCompare(str(z.created_at)));
+ const last=events.filter(r=>r.payload.action==='batch_correction').at(-1)?.payload.changes;
+ return {...b.payload,...(last&&typeof last==='object'?last:{})};
+}
+function traceBuild(m,target,input,test=false){
+ const r=traceGroups(m,test).find(r=>str(r.id)===str(input.group)),g=lifecycleGroup(r?.payload);
+ if(!r||!g)throw Error('Choose an activated group from this record category.');
+ const e=traceEggs(m,r).find(e=>str(e.id)===str(input.egg));
+ if(!e)throw Error('Choose a saved positive egg collection from this group.');
+ const mode=str(input.mode);
+ if(!['single','mixed'].includes(mode)||input.confirm!==true)throw Error('Choose a source description and confirm the association.');
+ let label='',batchDate='';
+ if(test){if(str(target.id)!==str(r.id))throw Error('Practice must stay on the selected practice group.');label=str(input.label);if(!label||label.length>100)throw Error('Enter a simulated batch name, up to 100 characters.');}
+ else {const b=traceBatches(m).find(b=>str(b.id)===str(target.id));if(!b)throw Error('Choose an existing non-practice incubation batch.');const p=traceBatch(m,b);label=str(p.name)||'Unnamed batch';batchDate=str(p.set_date);if(!validDate(batchDate)||batchDate<e.payload.fv427_date)throw Error('Batch set date must be on or after the selected egg collection date.');}
+ const key=test?'fv576_practice_trace':'fv576_trace',old=target.payload[key];
+ if(old?.state==='Linked')throw Error('This record already has a source link. Unlink it before making a correction.');
+ return {...target.payload,[key]:{state:'Linked',practice:test,group_id:str(r.id),egg_id:str(e.id),egg_date:e.payload.fv427_date,mode,label,set_date:batchDate,group_name:str(g.name),male_id:str(g.male_id),female_id:str(g.female_id),male:str(g.male),female:str(g.female),breed:str(g.breed),bloodline:str(g.bloodline),linked_at:new Date().toISOString()}};
+}
+function traceUnlink(target,test=false){
+ const key=test?'fv576_practice_trace':'fv576_trace',old=target?.payload?.[key];
+ if(!old||old.state!=='Linked'||old.practice!==test)throw Error('Choose a saved source link.');
+ return {...target.payload,[key]:{...old,state:'Unlinked',unlinked_at:new Date().toISOString()}};
+}
+function traceDetails(m,b,t){
+ const group=traceGroups(m,false).find(r=>str(r.id)===str(t.group_id));
+ const egg=group&&traceEggs(m,group).find(e=>str(e.id)===str(t.egg_id));
+ const batch=traceBatch(m,b),valid=!!egg&&validDate(str(batch.set_date))&&batch.set_date>=egg.payload.fv427_date;
+ const groups=m.records.filter(r=>r.record_type==='hatch'&&present(r.payload)&&!practice(r.payload)&&r.payload.nursery_group===true&&str(r.payload.incubation_batch_id)===str(b.id));
+ const gIds=new Set(groups.map(g=>str(g.id)));
+ const birds=[...m.all.values()].filter(r=>!practice(r.payload)&&gIds.has(str(r.payload.nursery_group_id)));
+ const results=m.records.filter(r=>r.record_type==='hatch'&&present(r.payload)&&!practice(r.payload)&&r.payload.incubation_hatch_result===true&&str(r.payload.batch_id)===str(b.id)).sort((a,z)=>str(a.created_at).localeCompare(str(z.created_at)));
+ const parentLinks=m.records.filter(r=>r.record_type==='hatch'&&present(r.payload)&&!practice(r.payload)&&r.payload.fv424_parent_link===true);
+ return {batch,valid,groups,birds:birds.map(b=>{const links=parentLinks.filter(l=>str(l.payload.fv424_child_id)===str(b.id));const complete=links.length===1&&str(links[0].payload.fv424_mother_id)&&str(links[0].payload.fv424_father_id);return {bird:b,pedigree:complete?(str(links[0].payload.fv424_mother_id)===t.female_id&&str(links[0].payload.fv424_father_id)===t.male_id?'Recorded individual parents match source pair':'Recorded individual parents differ from source pair — review'):links.length?'Individual parentage incomplete or conflicting — review':'Individual parents not recorded'};}),result:results.at(-1)?.payload};
+}
+function initTrace(panel,getModel,action){
+ const el=(host,tag,text,cls)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;host.append(e);return e;};
+ const box=el(panel,'section');box.id='fv576Trace';box.className='card';panel.querySelector('#fv571Form').before(box);
+ el(box,'h3','🥚 Breeding Egg-to-Hatch Traceability · Phase 57.6');
+ el(box,'p','Link a recorded breeding-group egg collection to an existing incubation batch. Follow saved batch, nursery and bird IDs. This records a source association only; it does not assign individual parents, move stock or add counts.');
+ const select=(host,label,id,opts)=>{const s=el(el(host,'label',label),'select');s.id=id;for(const [v,t] of opts)s.add(new Option(t,v));return s;};
+ const scope=select(box,'Records','fv576Scope',[['real','Real only'],['practice','Practice simulation only']]);
+ const status=el(box,'p','Refresh birds & plans to load source records.');status.id='fv576Status';status.setAttribute('role','status');
+ const body=el(box,'div');body.id='fv576Body';body.hidden=true;
+ const form=el(body,'fieldset');el(form,'legend','Record a breeding egg source');
+ const grid=el(form,'div',undefined,'fv571-grid');
+ const group=select(grid,'Activated breeding group','fv576Group',[['','Choose group']]),egg=select(grid,'Recorded egg collection','fv576Egg',[['','Choose collection']]),batch=select(grid,'Existing incubation batch','fv576Batch',[['','Choose batch']]);
+ const nameLabel=el(grid,'label','Simulated batch name'),name=el(nameLabel,'input');name.id='fv576Label';name.maxLength=100;
+ const mode=select(form,'Source description','fv576Mode',[['','Choose source description'],['single','Recorded pair is the sole known source of the batch'],['mixed','Group contributed eggs; batch is mixed or parentage uncertain']]);
+ const cl=el(form,'label'),confirm=el(cl,'input');confirm.type='checkbox';confirm.id='fv576Confirm';cl.append(document.createTextNode(' I confirm this is the recorded egg source, not proof of individual parentage.'));
+ const save=el(form,'button','Save source link');save.type='button';save.id='fv576Save';
+ const list=el(body,'div');list.id='fv576List';
+ const css=el(box,'style');css.textContent='#fv576Trace{min-width:0;background:#f3f6ef;border:1px solid #bfd0ba;border-radius:12px;padding:12px;margin:14px 0}#fv576Trace .fv576-entry{overflow-wrap:anywhere;background:white;border:1px solid #c5d3c0;border-radius:9px;padding:10px;margin:7px 0}#fv576List{max-height:650px;overflow:auto}#fv576Trace [hidden]{display:none!important}';
+ let m=null;const test=()=>scope.value==='practice',say=t=>status.textContent=t;
+ function options(s,prompt,rows,label){const prior=s.value;s.replaceChildren(new Option(prompt,''));for(const r of rows)s.add(new Option(label(r),str(r.id)));if(rows.some(r=>str(r.id)===prior))s.value=prior;}
+ const selected=()=>m&&traceGroups(m,test()).find(r=>str(r.id)===group.value);
+ function fill(){const r=selected();options(egg,'Choose collection',r?traceEggs(m,r):[],e=>e.payload.fv427_date+' · '+e.payload.fv427_eggs+' eggs');save.disabled=!r||!egg.value;confirm.checked=false;}
+ function reset(clear=false){m=null;body.hidden=true;scope.disabled=true;for(const [s,p] of [[group,'Choose group'],[egg,'Choose collection'],[batch,'Choose batch']])s.replaceChildren(new Option(p,''));name.value='';mode.value='';confirm.checked=false;save.disabled=true;list.replaceChildren();if(clear)scope.value='real';say('Refresh birds & plans to load source records.');}
+ function draw(){m=getModel();if(!m){reset();return;}scope.disabled=false;body.hidden=false;const sim=test(),groups=traceGroups(m,sim),batches=traceBatches(m);batch.parentElement.hidden=sim;nameLabel.hidden=!sim;options(group,'Choose group',groups,r=>(lifecycleGroup(r.payload).name||r.id)+(sim?' · PRACTICE':''));options(batch,'Choose batch',sim?[]:batches.filter(r=>r.payload.fv576_trace?.state!=='Linked'),r=>{const p=traceBatch(m,r);return (p.name||'Unnamed batch')+' · '+(p.set_date||'Date unknown')+' · '+(p.eggs_set??'Unknown')+' eggs set';});fill();
+  const records=sim?groups:batches,key=sim?'fv576_practice_trace':'fv576_trace',linked=records.filter(r=>r.payload[key]?.state==='Linked'&&r.payload[key]?.practice===sim);
+  say((sim?'PRACTICE simulation only — no real incubation batches':'Real saved records only')+' · '+linked.length+' linked source(s)');
+  list.replaceChildren();el(list,'h4','Saved source links ('+linked.length+')');if(!linked.length)el(list,'p','No saved source links in this category.');
+  for(const r of linked){const t=r.payload[key],c=el(list,'article',undefined,'fv576-entry');el(c,'strong',(sim?t.label:traceBatch(m,r).name||t.label)+(sim?' · PRACTICE':''));
+   el(c,'p','Recorded source: '+(t.group_name||'Unnamed group')+' · collection '+t.egg_date);el(c,'p',t.mode==='single'?'Sole known group source (not verified individual parentage)':'Mixed / uncertain source — no individual parentage inferred');el(c,'p','Source pair: '+(t.male||'Unknown')+' × '+(t.female||'Unknown')+' · '+(t.breed||'Breed unknown')+' · '+(t.bloodline||'Bloodline unknown'));
+   if(sim)el(c,'p','Simulation only. No batch, nursery, birds, egg stock or parent records created.');
+   else {const d=traceDetails(m,r,t);if(!d.valid)el(c,'strong','Source references or dates need review; do not rely on this association.');
+    el(c,'p','Set: '+(d.batch.set_date||'Unknown')+' · '+(d.batch.eggs_set??'Unknown')+' eggs set');el(c,'p',d.result?'Latest recorded hatch: '+(d.result.hatched??'Unknown')+' hatched · '+(d.result.outcome_date||'Date unknown'):'No linked incubation hatch result yet.');
+    el(c,'h5','Linked nursery groups ('+d.groups.length+')');for(const g of d.groups)el(c,'p',(g.payload.name||'Unnamed group')+' · '+(g.payload.hatch_date||'Date unknown')+' · '+(g.payload.brooder_name||'Brooder not specified')+' · '+(g.payload.hatched_count??'Unknown')+' recorded chicks');
+    el(c,'h5','Registered birds through nursery IDs ('+d.birds.length+')');for(const x of d.birds){const p=x.bird.payload;el(c,'p',birdName(m,x.bird.id)+' · '+(trashed(p)?'Trash':str(p.status||p.bird_status)||'Active')+' · '+x.pedigree);}el(c,'p','These are existing records, not additional inventory. Source bloodline remains separate from individual pedigree.');
+   }
+   const b=el(c,'button','Unlink source');b.type='button';b.className='secondary';b.onclick=()=>{if(root.confirm('Remove this source association only? Egg, hatch, nursery and bird records will remain unchanged.'))action('unlinkTrace',r,{practice:sim});};
+  }
+ }
+ scope.onchange=()=>{group.value='';egg.value='';batch.value='';name.value='';mode.value='';draw();};group.onchange=fill;egg.onchange=()=>{save.disabled=!egg.value;confirm.checked=false;};batch.onchange=mode.onchange=()=>{confirm.checked=false;};
+ save.onclick=()=>{const sim=test(),r=sim?selected():m&&traceBatches(m).find(r=>str(r.id)===batch.value),input={practice:sim,group:group.value,egg:egg.value,label:name.value,mode:mode.value,confirm:confirm.checked};try{if(!r)throw Error('Choose a '+(sim?'practice group':'saved incubation batch')+'.');traceBuild(m,r,input,sim);}catch(e){say(e.message||String(e));return;}action('saveTrace',r,input);};
+ reset(true);return {draw,reset,say};
+}
+
 function init(getBridge){
  const $=id=>document.getElementById('fv571'+id),panel=$('Panel');if(!panel)return null;
  let signed=false,scope=null,seq=0,busy=false,m=null,editing=null;
@@ -443,11 +525,12 @@ function init(getBridge){
  const lifecycle=initLifecycle(panel,()=>m&&scope&&same(scope)?m:null,lifecycleAction);
  const analytics=initPerformance(panel,()=>m&&scope&&same(scope)?m:null);
  const goals=initGoals(panel,()=>m&&scope&&same(scope)?m:null,lifecycleAction);
+ const trace=initTrace(panel,()=>m&&scope&&same(scope)?m:null,traceAction);
  const say=t=>$('Status').textContent=t;
  const el=(host,tag,text)=>{const e=document.createElement(tag);e.textContent=String(text??'');host.append(e);return e;};
  function buttons(){const locked=busy||!scope||!m;$('Refresh').disabled=busy||!scope;$('Form').disabled=locked;for(const b of $('List').querySelectorAll('button'))b.disabled=locked;}
  function resetForm(){editing=null;$('Season').value='';$('Male').value='';$('Female').value='';$('Pen').value='';$('Date').value='';$('Type').value='Not specified';$('State').value='Considering';$('Line').value='';$('Notes').value='';$('Practice').checked=false;$('Save').textContent='Save pairing plan';populate();preview();}
- function reset(){seq++;scope=null;busy=false;m=null;overview.reset(true);lifecycle.reset(true);analytics.reset(true);goals.reset(true);$('List').replaceChildren();$('Search').value='';$('View').value='active';$('ShowPractice').checked=false;$('RosterHint').textContent='Refresh to load available birds.';for(const key of ['Male','Female','Pen'])$(key).replaceChildren(new Option(key==='Pen'?'Not assigned':'Choose bird',''));resetForm();say('Refresh to load this farm’s breeding plans.');buttons();}
+ function reset(){seq++;scope=null;busy=false;m=null;overview.reset(true);lifecycle.reset(true);analytics.reset(true);goals.reset(true);trace.reset(true);$('List').replaceChildren();$('Search').value='';$('View').value='active';$('ShowPractice').checked=false;$('RosterHint').textContent='Refresh to load available birds.';for(const key of ['Male','Female','Pen'])$(key).replaceChildren(new Option(key==='Pen'?'Not assigned':'Choose bird',''));resetForm();say('Refresh to load this farm’s breeding plans.');buttons();}
  function sync(on){signed=!!on;const b=get();panel.hidden=!b;if(!b){if(scope)reset();return;}if(!scope||!same(scope)){reset();scope=b;buttons();}}
  function options(key,map,label){const s=$(key),prior=s.value;s.replaceChildren(new Option(key==='Pen'?'Not assigned':'Choose bird',''));for(const [id] of [...map].sort((a,b)=>label(a[0]).localeCompare(label(b[0]))))s.add(new Option(label(id),id));if(map.has(prior))s.value=prior;}
  function selectSaved(key,value){const s=$(key);if(value&&![...s.options].some(o=>o.value===value))s.add(new Option('Unavailable: verify saved selection',value));s.value=value||'';}
@@ -456,33 +539,41 @@ function init(getBridge){
   const r=review(m,a,b);el(out,'strong',r.message).className=r.level==='unknown'?'muted':'warn';}
  function edit(r){if(busy||!scope||!same(scope)||!m||trashed(r.payload)||lifecycleGroup(r.payload))return;const p=r.payload;editing=r.id;$('Practice').checked=practice(p);populate();$('Season').value=str(p.fv571_season)||'Existing pairing plan';selectSaved('Male',str(p.fv426_male));selectSaved('Female',str(p.fv426_female));selectSaved('Pen',str(p.fv571_pen_id));$('Date').value=str(p.fv426_date);$('State').value=states.includes(p.fv426_status)?p.fv426_status:'Considering';$('Type').value=types.includes(p.fv571_type)?p.fv571_type:'Not specified';$('Line').value=str(p.fv571_line_goal);$('Notes').value=str(p.fv426_notes);$('Save').textContent='Save changes';preview();$('Form').scrollIntoView({block:'start'});}
  function populate(){if(!m||!scope||!same(scope))return;const allow=$('Practice').checked,b=available(m.birds,m.testBirds,allow),p=available(m.pens,m.testPens,allow);for(const key of ['Male','Female'])options(key,b,id=>birdName(m,id)+(m.testBirds.has(id)?' · PRACTICE':''));options('Pen',p,id=>penName(m,id)+(m.testPens.has(id)?' · PRACTICE':''));$('RosterHint').textContent=m.birds.size+' active bird(s) · '+m.testBirds.size+' practice bird(s)'+(allow?' available.':' hidden until Practice / test plan is checked.')+' · '+(m.all.size-m.birds.size-m.testBirds.size)+' inactive or unavailable bird(s).';}
- function draw(){if(!m||!scope||!same(scope))return;populate();preview();render();overview.draw();lifecycle.draw();analytics.draw();goals.draw();}
+ function draw(){if(!m||!scope||!same(scope))return;populate();preview();render();overview.draw();lifecycle.draw();analytics.draw();goals.draw();trace.draw();}
  function render(){const out=$('List');out.replaceChildren();if(!m||!scope||!same(scope))return;
   const q=low($('Search').value),bin=$('View').value==='trash';const result=m.plans.filter(r=>trashed(r.payload)===bin&&($('ShowPractice').checked||!practice(r.payload))).filter(r=>{const p=r.payload;return !q||low([p.fv571_season,p.fv426_date,p.fv426_status,p.fv571_type,p.fv571_line_goal,p.fv426_notes,birdName(m,p.fv426_male),birdName(m,p.fv426_female),penName(m,p.fv571_pen_id)].join(' ')).includes(q);}).sort((a,b)=>str(a.payload.fv426_date||'9999').localeCompare(str(b.payload.fv426_date||'9999')));
   if(!result.length)el(out,'p',bin?'No plans in Trash.':'No matching plans.');for(const r of result){const p=r.payload,card=el(out,'article','');card.className='fv571-entry';el(card,'h4',(p.fv571_season||'Existing pairing plan')+(practice(p)?' · PRACTICE':''));el(card,'strong',birdName(m,p.fv426_male)+' × '+birdName(m,p.fv426_female));el(card,'p',(p.fv426_date||'Date not set')+' · '+effectiveStatus(p)+' · '+penName(m,p.fv571_pen_id));el(card,'p',(p.fv571_type||'Pairing type not specified')+(p.fv571_line_goal?' · '+p.fv571_line_goal:''));el(card,'p',review(m,p.fv426_male,p.fv426_female).message);if(p.fv426_notes)el(card,'p',p.fv426_notes);
    if(lifecycleGroup(p)){el(card,'p','Activated group history is managed above in Phase 57.3.');continue;}const row=el(card,'div','');row.className='fv571-actions';if(!bin){const e=el(row,'button','Edit');e.type='button';e.className='secondary';e.onclick=()=>edit(r);}
    if(!bin&&m.progress.has(String(r.id)))el(card,'p','Has linked breeding progress: keep the pairing and practice status unchanged. Use Cancelled instead of Trash.');else{const button=el(row,'button',bin?'Restore':'Move to Trash');button.type='button';button.className='secondary';button.onclick=()=>toggle(r,bin);}}
   buttons();}
- async function fetchRows(b,run){const out=[],seen=new Set();for(let i=0;i<30000;i+=500){if(!same(b)||seq!==run)throw Error('Farm changed.');const q=await b.api.from('farm_records').select('id,farm_id,record_type,payload').eq('farm_id',b.farm).in('record_type',['bird','pen','hatch']).order('id',{ascending:true}).range(i,i+499);if(!same(b)||seq!==run)throw Error('Farm changed.');if(q.error)throw q.error;if(!Array.isArray(q.data))throw Error('Incomplete records.');for(const r of q.data){if(r.farm_id!==b.farm||!r.id||seen.has(r.id))throw Error('Unexpected or changing farm records; retry.');seen.add(r.id);out.push(r);}if(q.data.length<500)return out;}throw Error('Record limit reached; no incomplete results shown.');}
- async function refresh(){const b=scope;if(!b||!same(b)||busy)return;const run=++seq;busy=true;m=null;overview.reset();lifecycle.reset();analytics.reset();goals.reset();$('List').replaceChildren();resetForm();say('Loading birds, pens, saved plans and ancestry…');buttons();try{const next=model(await fetchRows(b,run));if(!same(b)||seq!==run)return;m=next;draw();say('Loaded '+m.plans.filter(r=>!trashed(r.payload)).length+' saved plans. No farm inventory changed.');}catch(e){if(same(b)&&seq===run){m=null;say('Could not refresh: '+(e.message||e));}}finally{if(same(b)&&seq===run){busy=false;buttons();}}}
- async function lifecycleAction(kind,record,input){const b=scope;if(!b||!same(b)||busy||!m)return;const run=++seq;busy=true;overview.reset();lifecycle.reset();analytics.reset();goals.reset();buttons();say('Checking latest farm records…');try{
+ async function fetchRows(b,run){const out=[],seen=new Set();for(let i=0;i<30000;i+=500){if(!same(b)||seq!==run)throw Error('Farm changed.');const q=await b.api.from('farm_records').select('id,farm_id,record_type,payload,created_at').eq('farm_id',b.farm).in('record_type',['bird','pen','hatch']).order('id',{ascending:true}).range(i,i+499);if(!same(b)||seq!==run)throw Error('Farm changed.');if(q.error)throw q.error;if(!Array.isArray(q.data))throw Error('Incomplete records.');for(const r of q.data){if(r.farm_id!==b.farm||!r.id||seen.has(r.id))throw Error('Unexpected or changing farm records; retry.');seen.add(r.id);out.push(r);}if(q.data.length<500)return out;}throw Error('Record limit reached; no incomplete results shown.');}
+ async function refresh(){const b=scope;if(!b||!same(b)||busy)return;const run=++seq;busy=true;m=null;overview.reset();lifecycle.reset();analytics.reset();goals.reset();trace.reset();$('List').replaceChildren();resetForm();say('Loading birds, pens, saved plans and ancestry…');buttons();try{const next=model(await fetchRows(b,run));if(!same(b)||seq!==run)return;m=next;draw();say('Loaded '+m.plans.filter(r=>!trashed(r.payload)).length+' saved plans. No farm inventory changed.');}catch(e){if(same(b)&&seq===run){m=null;say('Could not refresh: '+(e.message||e));}}finally{if(same(b)&&seq===run){busy=false;buttons();}}}
+ async function lifecycleAction(kind,record,input){const b=scope;if(!b||!same(b)||busy||!m)return;const run=++seq;busy=true;overview.reset();lifecycle.reset();analytics.reset();goals.reset();trace.reset();buttons();say('Checking latest farm records…');try{
   const fresh=model(await fetchRows(b,run));if(!same(b)||seq!==run)return;const r=fresh.plans.find(x=>String(x.id)===String(record.id));
   if(!r||JSON.stringify(r.payload)!==JSON.stringify(record.payload))throw Error('The plan changed. Refresh and review before trying again.');
   const goalAction=kind==='goals'||kind==='clearGoals',payload=kind==='goals'?buildGoals(r,input):kind==='clearGoals'?clearGoals(r,input.year):kind==='activate'?activation(fresh,r,input):kind==='end'?endGroup(r,input.date,localToday(),fresh.events):groupEvent(r,input);
   let q;if(kind==='event'){const id=root.crypto?.randomUUID?.();if(!id)throw Error('Secure random ID unavailable; open the HTTPS app.');q=b.api.from('farm_records').insert({id,farm_id:b.farm,record_type:'hatch',payload});}else q=b.api.from('farm_records').update({payload}).eq('id',r.id).eq('farm_id',b.farm).eq('record_type','hatch').eq('payload->>fv426_pair_plan','true').eq('payload',JSON.stringify(r.payload));
   const result=await q.select('id,farm_id,record_type,payload').single();if(!same(b)||seq!==run)return;if(result.error)throw result.error;const data=result.data;if(!data?.id||data.farm_id!==b.farm||data.record_type!=='hatch'||(kind==='event'?data.payload?.fv427_plan_id!==String(r.id)||data.payload?.fv573_group_event!==true:data.id!==r.id||(goalAction?data.payload?.fv426_pair_plan!==true||JSON.stringify(canonical(goalMap(data.payload)))!==JSON.stringify(canonical(goalMap(payload))):data.payload?.fv573_group?.state!==payload.fv573_group.state)))throw Error('Save could not be verified. Refresh before retrying.');
   const next=model(await fetchRows(b,run));if(!same(b)||seq!==run)return;m=next;resetForm();draw();const msg=goalAction?(kind==='goals'?'Season goals saved. Pairing and inventory unchanged.':'Season goals cleared. Breeding history unchanged.'):kind==='activate'?'Breeding group activated. No bird or inventory changes.':kind==='end'?'Breeding group ended. History preserved.':'Linked progress saved. Inventory unchanged.';say(msg);if(goalAction)goals.say(msg);else lifecycle.setMsg(msg);
- }catch(e){if(same(b)&&seq===run){m=null;overview.reset();lifecycle.reset();analytics.reset();goals.reset();$('List').replaceChildren();const msg='Could not complete action: '+(e.message||e)+'. Refresh before retrying.';say(msg);if(kind==='goals'||kind==='clearGoals')goals.say(msg);else lifecycle.setMsg(msg);}}finally{if(same(b)&&seq===run){busy=false;buttons();}}}
+ }catch(e){if(same(b)&&seq===run){m=null;overview.reset();lifecycle.reset();analytics.reset();goals.reset();trace.reset();$('List').replaceChildren();const msg='Could not complete action: '+(e.message||e)+'. Refresh before retrying.';say(msg);if(kind==='goals'||kind==='clearGoals')goals.say(msg);else lifecycle.setMsg(msg);}}finally{if(same(b)&&seq===run){busy=false;buttons();}}}
+ async function traceAction(kind,record,input){const b=scope;if(!b||!same(b)||busy||!m)return;const run=++seq;busy=true;overview.reset();lifecycle.reset();analytics.reset();goals.reset();trace.reset();buttons();say('Checking latest trace records…');try{
+  const fresh=model(await fetchRows(b,run));if(!same(b)||seq!==run)return;const test=input.practice===true,r=(test?traceGroups(fresh,true):traceBatches(fresh)).find(x=>str(x.id)===str(record.id));
+  if(!r||JSON.stringify(r.payload)!==JSON.stringify(record.payload))throw Error('Source record changed. Refresh and review.');
+  const payload=kind==='unlinkTrace'?traceUnlink(r,test):traceBuild(fresh,r,input,test),key=test?'fv576_practice_trace':'fv576_trace';
+  const result=await b.api.from('farm_records').update({payload}).eq('id',r.id).eq('farm_id',b.farm).eq('record_type','hatch').eq('payload',JSON.stringify(r.payload)).select('id,farm_id,record_type,payload').single();
+  if(!same(b)||seq!==run)return;if(result.error)throw result.error;const data=result.data;if(data?.id!==r.id||data.farm_id!==b.farm||data.record_type!=='hatch'||JSON.stringify(canonical(data.payload?.[key]))!==JSON.stringify(canonical(payload[key])))throw Error('Save not verified. Refresh before retrying.');
+  const next=model(await fetchRows(b,run));if(!same(b)||seq!==run)return;m=next;resetForm();draw();const msg=kind==='unlinkTrace'?'Source link removed. Inventory and individual parent records unchanged.':'Source link saved. Inventory and individual parent records unchanged.';say(msg);trace.say(msg);
+ }catch(e){if(same(b)&&seq===run){m=null;overview.reset();lifecycle.reset();analytics.reset();goals.reset();trace.reset();$('List').replaceChildren();const msg='Could not complete trace action: '+(e.message||e)+'. Refresh before retrying.';say(msg);trace.say(msg);}}finally{if(same(b)&&seq===run){busy=false;buttons();}}}
  function form(){const v={};for(const k of ['Season','Male','Female','Pen','Date','Type','State','Line','Notes'])v[k.toLowerCase()]=$(k).value;v.practice=$('Practice').checked;return v;}
- async function write(payload,record){const b=scope;if(!b||!same(b)||busy||!m)return;const run=++seq;busy=true;overview.reset();lifecycle.reset();analytics.reset();goals.reset();buttons();say('Saving plan…');try{
+ async function write(payload,record){const b=scope;if(!b||!same(b)||busy||!m)return;const run=++seq;busy=true;overview.reset();lifecycle.reset();analytics.reset();goals.reset();trace.reset();buttons();say('Saving plan…');try{
   let q;if(record){q=b.api.from('farm_records').update({payload}).eq('id',record.id).eq('farm_id',b.farm).eq('record_type','hatch').eq('payload->>fv426_pair_plan','true').eq('payload',JSON.stringify(record.payload));}else q=b.api.from('farm_records').insert({farm_id:b.farm,record_type:'hatch',payload});
   const result=await q.select('id,farm_id,record_type,payload').single();if(!same(b)||seq!==run)return;if(result.error)throw result.error;if(result.data?.farm_id!==b.farm||result.data?.record_type!=='hatch'||result.data?.payload?.fv426_pair_plan!==true||!result.data.id||(record&&result.data.id!==record.id))throw Error('Save could not be verified. Refresh before retrying.');
   const next=model(await fetchRows(b,run));if(!same(b)||seq!==run)return;m=next;resetForm();draw();say('Saved and verified. Bird profiles, pens and hatch inventory were not changed.');
- }catch(e){if(same(b)&&seq===run){m=null;overview.reset();lifecycle.reset();analytics.reset();goals.reset();$('List').replaceChildren();say('Could not confirm save: '+(e.message||e)+'. Refresh before retrying.');}}finally{if(same(b)&&seq===run){busy=false;buttons();}}}
+ }catch(e){if(same(b)&&seq===run){m=null;overview.reset();lifecycle.reset();analytics.reset();goals.reset();trace.reset();$('List').replaceChildren();say('Could not confirm save: '+(e.message||e)+'. Refresh before retrying.');}}finally{if(same(b)&&seq===run){busy=false;buttons();}}}
  function save(){if(!m||busy||!scope||!same(scope))return;try{const r=editing?m.plans.find(r=>r.id===editing&&!trashed(r.payload)):null;if(editing&&(!r||lifecycleGroup(r.payload)))throw Error('Plan no longer editable. Refresh.');const p=build(m,form(),r?.payload);if(r&&m.progress.has(String(r.id))&&(p.fv426_male!==r.payload.fv426_male||p.fv426_female!==r.payload.fv426_female||p.fv426_practice!==yes(r.payload.fv426_practice)))throw Error('This plan has linked progress. Keep the birds and practice status unchanged; create a new plan instead.');if(review(m,p.fv426_male,p.fv426_female).level==='warn'&&!root.confirm(p.fv426_warning+' Save as a planning record only?'))return;write(p,r);}catch(e){say(e.message||e);}}
  function toggle(r,restore){if(busy||!scope||!same(scope)||!m)return;if(lifecycleGroup(r.payload)){say('Activated group history is managed above.');return;}if(!restore&&m.progress.has(String(r.id))){say('This plan has linked breeding progress. Use Cancelled instead of Trash.');return;}if(!root.confirm(restore?'Restore this pairing plan?':'Move this pairing plan to Trash? No bird or hatch inventory will change.'))return;const p={...r.payload};if(restore)delete p._fv_trashed_at;else p._fv_trashed_at=new Date().toISOString();write(p,r);}
  $('Refresh').onclick=refresh;$('Save').onclick=save;$('Cancel').onclick=resetForm;$('Practice').onchange=()=>{populate();preview();};for(const k of ['Male','Female'])$(k).onchange=preview;$('Search').oninput=render;for(const k of ['View','ShowPractice'])$(k).onchange=render;
  root.fv571PlannerRefresh=refresh;return {sync,refresh};
 }
-if(typeof module!=='undefined')module.exports={model,review,build,validDate,eligible,seasonOverview,activation,endGroup,groupEvent,effectiveStatus,performance,hatchInputs,buildGoals,clearGoals,goalPerformance,init};else root.fvInitBreedingPlanner=init;
+if(typeof module!=='undefined')module.exports={model,review,build,validDate,eligible,seasonOverview,activation,endGroup,groupEvent,effectiveStatus,performance,hatchInputs,buildGoals,clearGoals,goalPerformance,traceGroups,traceEggs,traceBatches,traceBuild,traceUnlink,traceDetails,init};else root.fvInitBreedingPlanner=init;
 })(typeof window==='undefined'?globalThis:window);
