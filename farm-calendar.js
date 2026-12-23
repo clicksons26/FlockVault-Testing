@@ -15,6 +15,7 @@ const short=x=>String(x||'').slice(0,200), ltitle=(x,f)=>short(x||f);
 const cat=kind=>kind==='Pickup'?'pickup':['Lockdown','Expected hatch'].includes(kind)?'hatch':kind==='Chore'?'chore':'reminder';
 const normalize=(a,today)=>({...a,title:short(a.title),detail:short(a.detail),category:cat(a.kind),days:daysFrom(a.date,today)});
 function sourcePanel(a){
+ if(a.breedingHub)return ['fv571Panel','Open Breeding Hub'];
  if(a.kind==='Pickup')return ['salesPanel','Open Sales'];
  if(a.source==='daily-chore')return ['fvChoresPanel','Open chores'];
  if(a.source==='legacy-task')return ['fvCommandPanel','Open task manager'];
