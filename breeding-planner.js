@@ -808,6 +808,44 @@ function initReports(panel,getModel){
  year.onchange=source.onchange=render;scope.onchange=draw;reset(true);return {draw,reset};
 }
 
+
+// Phase 58.0: navigation only. Move the existing DOM nodes, never recreate forms,
+// change their IDs or substitute new persistence handlers.
+function initHub(panel){
+ const find=id=>panel.querySelector('#'+id);
+ const form=find('fv571Form'),list=find('fv571List'),status=find('fv571Status');
+ const groups=[
+  {id:'planning',label:'🧬 Pairing & planning',tools:[['fv572Overview','Season overview'],['fv580PlansTool','Pairing plans']]},
+  {id:'groups',label:'🐓 Breeding groups',tools:[['fv573Lifecycle','Group activation']]},
+  {id:'trace',label:'🥚 Egg-to-hatch',tools:[['fv576Trace','Egg-to-hatch traceability']]},
+  {id:'lineage',label:'🌳 Lineage & offspring',tools:[['fv577Lineage','Lineage & offspring']]},
+  {id:'performance',label:'📊 Performance & review',tools:[['fv574Analytics','Performance analytics'],['fv578Candidates','Candidate review']]},
+  {id:'reports',label:'🎯 Goals & reports',tools:[['fv575Goals','Season goals'],['fv579Report','Season reports']]}
+ ];
+ // Fail open if the shell layout is unexpectedly missing a required node.
+ if(!form||!list||!status||form.parentElement!==panel||list.parentElement!==panel||groups.flatMap(g=>g.tools).some(([id])=>id!=='fv580PlansTool'&&!find(id)))return {reset(){}};
+ const planNodes=[];for(let n=form;n;n=n.nextElementSibling){planNodes.push(n);if(n===list)break;}if(planNodes.at(-1)!==list)return {reset(){}};
+ const el=(host,tag,text,cls)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;if(host)host.append(e);return e;};
+ const planTool=el(null,'section');planTool.id='fv580PlansTool';planTool.className='card';el(planTool,'h3','🧬 Pairing plans · Phase 57.1');for(const n of planNodes)planTool.append(n);
+ const heading=panel.querySelector('h2');if(heading){heading.textContent='🧬 Breeding Hub · Phase 58.0';const intro=heading.nextElementSibling;if(intro?.tagName==='P')intro.textContent='Plan pairings, manage groups and explore your recorded breeding history. Select a section below.';}
+ const css=el(panel,'style');css.textContent='#fv571Panel .fv580-nav{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:8px;margin:14px 0}#fv571Panel .fv580-nav button,#fv571Panel .fv580-tools button{margin:0;min-width:0;min-height:44px;max-width:100%;white-space:normal;overflow-wrap:anywhere;font-weight:650;text-align:center;border:1px solid #b3c6b0;border-radius:9px;background:#eef3e9;color:#234231;padding:9px 10px}#fv571Panel .fv580-nav button[aria-pressed="true"],#fv571Panel .fv580-tools button[aria-pressed="true"]{background:#315b46;border-color:#315b46;color:#fff}#fv571Panel .fv580-nav button:focus-visible,#fv571Panel .fv580-tools button:focus-visible{outline:3px solid #9e741e;outline-offset:2px}#fv571Panel .fv580-tools{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:0 0 10px}#fv571Panel .fv580-pane{min-width:0;max-width:100%}#fv571Panel [data-fv580-pane][hidden],#fv571Panel [data-fv580-tool][hidden]{display:none!important}@media(max-width:540px){#fv571Panel .fv580-nav{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}#fv571Panel .fv580-nav button,#fv571Panel .fv580-tools button{font-size:.87rem;padding:8px 5px}}';
+ const nav=el(null,'div',undefined,'fv580-nav');nav.id='fv580Nav';nav.setAttribute('role','group');nav.setAttribute('aria-label','Breeding hub sections');status.after(nav);
+ const rootPanes=el(null,'div');rootPanes.id='fv580Panes';nav.after(rootPanes);
+ const buttons=new Map(),panes=new Map(),selections=new Map(),toolButtons=new Map(),toolNodes=new Map();let selected='planning';
+ for(const g of groups){
+  const button=el(nav,'button',g.label);button.type='button';button.dataset.fv580Tab=g.id;button.id='fv580Tab-'+g.id;button.setAttribute('aria-controls','fv580Pane-'+g.id);buttons.set(g.id,button);
+  const pane=el(rootPanes,'section',undefined,'fv580-pane');pane.id='fv580Pane-'+g.id;pane.dataset.fv580Pane=g.id;pane.setAttribute('aria-labelledby',button.id);panes.set(g.id,pane);selections.set(g.id,g.tools[0][0]);
+  const sub=g.tools.length>1?el(pane,'div',undefined,'fv580-tools'):null;if(sub){sub.setAttribute('role','group');sub.setAttribute('aria-label',g.label+' tools');}
+  for(const [id,label] of g.tools){const node=id==='fv580PlansTool'?planTool:find(id);node.dataset.fv580Tool=id;pane.append(node);toolNodes.set(id,node);if(sub){const b=el(sub,'button',label);b.type='button';b.dataset.fv580Choose=id;b.setAttribute('aria-controls',id);toolButtons.set(id,b);b.onclick=()=>{selected=g.id;selections.set(g.id,id);show();};}}
+  button.onclick=()=>{selected=g.id;show();};
+ }
+ function show(){
+  for(const g of groups){const active=g.id===selected;buttons.get(g.id).setAttribute('aria-pressed',String(active));panes.get(g.id).hidden=!active;for(const [id] of g.tools){const current=selections.get(g.id)===id;toolNodes.get(id).hidden=!current;toolButtons.get(id)?.setAttribute('aria-pressed',String(current));}}
+ }
+ function reset(){selected='planning';for(const g of groups)selections.set(g.id,g.tools[0][0]);show();}
+ reset();return {reset};
+}
+
 function init(getBridge){
  const $=id=>document.getElementById('fv571'+id),panel=$('Panel');if(!panel)return null;
  let signed=false,scope=null,seq=0,busy=false,m=null,editing=null;
@@ -821,11 +859,12 @@ function init(getBridge){
  const lineage=initLineage(panel,()=>m&&scope&&same(scope)?m:null);
  const candidates=initCandidates(panel,()=>m&&scope&&same(scope)?m:null);
  const reports=initReports(panel,()=>m&&scope&&same(scope)?m:null);
+ const hub=initHub(panel);
  const say=t=>$('Status').textContent=t;
  const el=(host,tag,text)=>{const e=document.createElement(tag);e.textContent=String(text??'');host.append(e);return e;};
  function buttons(){const locked=busy||!scope||!m;$('Refresh').disabled=busy||!scope;$('Form').disabled=locked;for(const b of $('List').querySelectorAll('button'))b.disabled=locked;}
  function resetForm(){editing=null;$('Season').value='';$('Male').value='';$('Female').value='';$('Pen').value='';$('Date').value='';$('Type').value='Not specified';$('State').value='Considering';$('Line').value='';$('Notes').value='';$('Practice').checked=false;$('Save').textContent='Save pairing plan';populate();preview();}
- function reset(){seq++;scope=null;busy=false;m=null;overview.reset(true);lifecycle.reset(true);analytics.reset(true);goals.reset(true);trace.reset(true);lineage.reset(true);candidates.reset(true);reports.reset(true);$('List').replaceChildren();$('Search').value='';$('View').value='active';$('ShowPractice').checked=false;$('RosterHint').textContent='Refresh to load available birds.';for(const key of ['Male','Female','Pen'])$(key).replaceChildren(new Option(key==='Pen'?'Not assigned':'Choose bird',''));resetForm();say('Refresh to load this farm’s breeding plans.');buttons();}
+ function reset(){seq++;scope=null;busy=false;m=null;overview.reset(true);lifecycle.reset(true);analytics.reset(true);goals.reset(true);trace.reset(true);lineage.reset(true);candidates.reset(true);reports.reset(true);hub.reset();$('List').replaceChildren();$('Search').value='';$('View').value='active';$('ShowPractice').checked=false;$('RosterHint').textContent='Refresh to load available birds.';for(const key of ['Male','Female','Pen'])$(key).replaceChildren(new Option(key==='Pen'?'Not assigned':'Choose bird',''));resetForm();say('Refresh to load this farm’s breeding plans.');buttons();}
  function sync(on){signed=!!on;const b=get();panel.hidden=!b;if(!b){if(scope)reset();return;}if(!scope||!same(scope)){reset();scope=b;buttons();}}
  function options(key,map,label){const s=$(key),prior=s.value;s.replaceChildren(new Option(key==='Pen'?'Not assigned':'Choose bird',''));for(const [id] of [...map].sort((a,b)=>label(a[0]).localeCompare(label(b[0]))))s.add(new Option(label(id),id));if(map.has(prior))s.value=prior;}
  function selectSaved(key,value){const s=$(key);if(value&&![...s.options].some(o=>o.value===value))s.add(new Option('Unavailable: verify saved selection',value));s.value=value||'';}
