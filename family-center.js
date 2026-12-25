@@ -1,4 +1,4 @@
-/* FlockVault Phase 56.2.2 — private puppy mortality and litter history. */
+/* FlockVault Family Center Phase 56.4 — reptiles alongside existing pets and family care. */
 (() => {
   'use strict';
   const panel = document.getElementById('fvFamilyCenterPanel');
@@ -6,6 +6,8 @@
   const table = 'fv_family_records';
   const $ = id => panel.querySelector('#' + id);
   const typeLabels = {pet:'Pet',litter:'Litter',puppy:'Puppy',event:'Log entry'};
+  const petSpecies=['Dog','Cat','Reptile','Other'];
+  const isReptile=r=>r?.kind==='pet'&&r.detail?.species==='Reptile';
   const make = (tag, value, parent) => {
     const element = document.createElement(tag);
     if (value !== undefined && value !== null) element.textContent = String(value);
@@ -27,7 +29,9 @@
   const imageUrls=new Map(),imageObservers=new Set();
   let photos=[],photosReady=false,photoSubject='',logSubject='',logType='All';
   const panelTitle=panel.querySelector('h2');
-  if(panelTitle)panelTitle.textContent='🌿 Farm & Family · Phase 56.2.2';
+  if(panelTitle)panelTitle.textContent='🌿 Farm & Family · Phase 56.4';
+  const intro=[...panel.querySelectorAll('p')].find(p=>p.textContent.startsWith('Dogs, cats, litters and care records.'));
+  if(intro)intro.textContent='Dogs, cats, reptiles, litters and care records. Existing family access permissions apply.';
   const photoStyle=document.createElement('style');
   photoStyle.textContent='#fvFamilyCenterPanel .fvfamily-photo{display:block;width:100%;height:170px;object-fit:cover;border-radius:9px;background:#e5ece2;margin:8px 0}#fvFamilyCenterPanel .fvfamily-photo-full{height:auto;max-height:380px;object-fit:contain}#fvFamilyCenterPanel .fvfamily-health-list{display:grid;gap:8px;margin:10px 0}#fvFamilyCenterPanel .fvfamily-due{border-left:4px solid #b89436}#fvFamilyCenterPanel .fvfamily-late{border-left:4px solid #a94a3f}#fvFamilyCenterPanel .fvfamily-fields{min-width:0}';
   panel.prepend(photoStyle);
@@ -230,7 +234,7 @@
   }
   function summary() {
     const wrap=$('fvFamilySummary');wrap.replaceChildren();
-    [['Pets',active('pet').length],['Litters',active('litter').length],['Active puppies',active('puppy').filter(inLitter).length],['Rehomed',active('puppy').filter(isRehomed).length],['Deceased',active('puppy').filter(isDeceased).length]].forEach(([label,n])=>{
+    [['Pets',active('pet').length],['Reptiles',active('pet').filter(isReptile).length],['Litters',active('litter').length],['Active puppies',active('puppy').filter(inLitter).length],['Rehomed',active('puppy').filter(isRehomed).length],['Deceased',active('puppy').filter(isDeceased).length]].forEach(([label,n])=>{
       const c=make('div',undefined,wrap);c.className='fvfamily-stat';make('strong',n,c);make('span',label,c);
     });
   }
@@ -239,11 +243,12 @@
   }
   function tabs() {
     const t=$('fvFamilyTabs');t.replaceChildren();
-    for(const [v,l] of [['pets','🐕 Dogs & cats'],['litters','🐾 Litters & puppies'],['logs','📋 Health & weight logs'],['photos','📷 Photos'],['reminders','📅 Care reminders']]){
+    for(const [v,l] of [['pets','🐕 Dogs, cats & other pets'],['reptiles','🦎 Reptiles'],['litters','🐾 Litters & puppies'],['logs','📋 Health & weight logs'],['photos','📷 Photos'],['reminders','📅 Care reminders']]){
       const b=button(t,l,()=>changeView(v),v!==view);b.setAttribute('aria-pressed',String(v===view));
     }
     const a=$('fvFamilyTopActions');a.replaceChildren();
     if(view==='pets')button(a,'+ Add pet',()=>openForm('pet'));
+    if(view==='reptiles')button(a,'+ Add reptile',()=>openForm('pet'));
     if(view==='litters'){
       button(a,'+ Add litter',()=>openForm('litter'));
       if(activeLitter&&isActive(byId(activeLitter)||{archived_at:true}))button(a,'+ Add puppy',()=>openForm('puppy',activeLitter));
@@ -258,7 +263,7 @@
     if(r.archived_at) make('p','Archived',el).className='muted';
     if(['pet','puppy'].includes(r.kind))showPhoto(photoFor(r.id),el);
     if(r.kind==='pet'){
-      detailLine(el,'Species',d.species);detailLine(el,'Breed',d.breed);detailLine(el,'Sex',d.sex);
+      detailLine(el,'Species',d.species);detailLine(el,isReptile(r)?'Reptile type':'Breed / type',d.breed);detailLine(el,'Sex',d.sex);
       detailLine(el,'Birth date',r.entry_date);detailLine(el,'Approximate age',d.age_note);detailLine(el,'Care focus',d.focus);detailLine(el,'Next vet visit',d.vet_date);detailLine(el,'Vet appointment time',timeText(d.vet_time));
     } else if(r.kind==='litter'){
       detailLine(el,'Mother',nice(byId(r.parent_id)));detailLine(el,'Birth date',r.entry_date);
@@ -301,7 +306,7 @@
         if(Number(d.count)>0&&Number(d.count)<=30)button(actions,'Create missing puppy IDs',()=>generatePuppies(r),true);
         if(r.entry_date)button(actions,'Plan review milestones',()=>planMilestones(r),true);
       }
-      if(r.kind==='pet'){
+      if(r.kind==='pet'&&!isReptile(r)){
         button(actions,'+ Litter',()=>openForm('litter',r.id),true);
       }
       if(r.kind==='puppy'&&!isDeceased(r)){
@@ -324,7 +329,8 @@
     if(view==='reminders'){reminderView(list,q);return;}
     if(view==='logs')logFilters(list);
     let rows;
-    if(view==='pets')rows=records.filter(r=>r.kind==='pet'&&eligible(r));
+    if(view==='pets')rows=records.filter(r=>r.kind==='pet'&&!isReptile(r)&&eligible(r));
+    else if(view==='reptiles')rows=records.filter(r=>isReptile(r)&&eligible(r));
     else if(view==='logs')rows=records.filter(r=>r.kind==='event'&&eligible(r)&&(!logSubject||r.parent_id===logSubject)&&(logType==='All'||r.detail?.event_type===logType)).sort((a,b)=>(b.entry_date||'').localeCompare(a.entry_date||'')||b.created_at.localeCompare(a.created_at));
     else if(activeLitter){
       const lit=byId(activeLitter);
@@ -344,7 +350,7 @@
       return;
     } else rows=records.filter(r=>r.kind==='litter'&&eligible(r));
     if(!rows.length){
-      const e=make('p',q?'No matching records.':({pets:'No pets yet. Add a dog or cat to begin.',litters:activeLitter?'No puppies tracked yet. Add individuals or create numbered IDs from the litter count.':'No litters yet. Add a mother in Dogs & cats first.',logs:'No care or weight entries yet.'}[view]),list);
+      const e=make('p',q?'No matching records.':({pets:'No pets yet. Add a dog, cat or other pet to begin.',reptiles:'No reptiles yet. Add a snake, lizard, turtle or other reptile.',litters:activeLitter?'No puppies tracked yet. Add individuals or create numbered IDs from the litter count.':'No litters yet. Add a mother in Dogs, cats & other pets first.',logs:'No care or weight entries yet.'}[view]),list);
       e.className='muted';
     }else{
       const grid=make('div',undefined,list);grid.className='grid';for(const r of rows)card(r,grid);
@@ -366,7 +372,7 @@
   }
   function parentOptions(k,r) {
     let allowed=k==='litter'?['pet']:k==='puppy'?['litter']:['pet','litter','puppy'];
-    return [['','Choose a record'],...records.filter(x=>allowed.includes(x.kind)&&(!x.archived_at||x.id===r?.parent_id)).map(x=>[x.id,nice(x)+' ('+typeLabels[x.kind]+')'])];
+    return [['','Choose a record'],...records.filter(x=>allowed.includes(x.kind)&&(!x.archived_at||x.id===r?.parent_id)&&(k!=='litter'||!isReptile(x)||x.id===r?.parent_id)).map(x=>[x.id,nice(x)+' ('+typeLabels[x.kind]+')'])];
   }
   function openMortality(r){
     if(!loaded||busy||!r||r.archived_at||isDeceased(r))return;
@@ -388,7 +394,10 @@
     if(kind!=='pet')f('parent_id',kind==='litter'?'Mother':kind==='puppy'?'Litter':'Animal or litter','select',parent,parentOptions(kind,r),true);
     f('label',kind==='pet'?'Name':kind==='litter'?'Litter name':kind==='puppy'?'Puppy ID (e.g. P01)':'Entry title','text',r?.label||'',[],true);
     if(kind==='pet'){
-      f('species','Species','select',d.species||'Dog',['Dog','Cat','Other']); f('breed','Breed / mix');f('sex','Sex','select',d.sex||'Unknown',['Unknown','Female','Male']);
+      const species=f('species','Species','select',d.species||(view==='reptiles'?'Reptile':'Dog'),petSpecies);
+      const breed=f('breed','Breed / type');
+      const updateBreed=()=>{breed.parentElement.querySelector('label').textContent=species.value==='Reptile'?'Reptile type (e.g. bearded dragon)':'Breed / mix';};
+      species.addEventListener('change',updateBreed);updateBreed();f('sex','Sex','select',d.sex||'Unknown',['Unknown','Female','Male']);
       f('entry_date','Birth date (if known)','date',r?.entry_date||''); f('age_note','Approximate age (if DOB unknown)');f('focus','Current care / training focus');f('vet_date','Next vet date','date');f('vet_time','Vet appointment time (Central Time, optional)','time');
     }else if(kind==='litter'){
       f('entry_date','Birth date (leave blank if not born)','date',r?.entry_date||'');f('due_date','Expected due date (if known)','date');f('count','Puppies / kittens expected or born','number',d.count??'');f('sire','Sire / breed notes');f('status','Litter status','select',d.status||'Born',['Planned','Pregnant','Born','Weaning','Complete']);
@@ -439,7 +448,7 @@
   }
   function currentParent(kind,id) {
     const p=byId(id);
-    return p&&(!p.archived_at||p.id===editRecord?.parent_id)&&((kind==='litter'&&p.kind==='pet')||(kind==='puppy'&&p.kind==='litter')||(kind==='event'&&['pet','puppy','litter'].includes(p.kind)))?p:null;
+    return p&&(!p.archived_at||p.id===editRecord?.parent_id)&&((kind==='litter'&&p.kind==='pet'&&(!isReptile(p)||p.id===editRecord?.parent_id))||(kind==='puppy'&&p.kind==='litter')||(kind==='event'&&['pet','puppy','litter'].includes(p.kind)))?p:null;
   }
   async function save(e) {
     e.preventDefault();if(busy||!formKind)return;
@@ -491,7 +500,7 @@
     await transact(async s=>{
       const query=old?s.api.from(table).update(row).eq('id',old.id).eq('user_id',s.uid):s.api.from(table).insert({...row,user_id:s.uid});
       const {data,error}=await query.select('id').single();if(error||!data)throw error||Error('No saved record');
-    },kind==='puppy'&&values.placement==='Deceased'?'Puppy saved in litter history. Active count and care reminders updated.':old?'Record updated.':'Record saved.',()=>{clearForm();if(kind==='puppy'){view='litters';activeLitter=parent.id;}else if(kind==='event'){view='logs';logSubject=parent.id;logType='All';}else if(kind==='litter'){view='litters';activeLitter='';}else view='pets';});
+    },kind==='puppy'&&values.placement==='Deceased'?'Puppy saved in litter history. Active count and care reminders updated.':old?'Record updated.':'Record saved.',()=>{clearForm();if(kind==='puppy'){view='litters';activeLitter=parent.id;}else if(kind==='event'){view='logs';logSubject=parent.id;logType='All';}else if(kind==='litter'){view='litters';activeLitter='';}else view=values.species==='Reptile'?'reptiles':'pets';});
   }
   async function archive(r,on) {
     if(on&&hasChild(r.id)){notice('Archive linked active records first to preserve their history.',true);return;}
