@@ -1,0 +1,71 @@
+name: Phase 58.5 BETA nursery readiness QA
+on:
+  push:
+    branches: [phase585-nursery-readiness-dev]
+permissions:
+  contents: read
+jobs:
+  season:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Model and syntax checks
+        run: |
+          node --check smart-farm-assistant.js
+          node --check farm-calendar.js
+          node tests/test-phase581-alerts.cjs
+          node tests/test-smart-farm-assistant.cjs
+          node tests/test-smart-farm-assistant-ui.cjs
+          node tests/test-smart-assistant-cache.cjs
+          node tests/test-farm-calendar.cjs
+          node --check breeding-planner.js
+          node tests/test-phase585-nursery.cjs
+          node tests/test-phase584-workload.cjs
+          node tests/test-phase583-calendar.cjs
+          node tests/test-phase582-readiness.cjs
+          node --check service-worker.js
+          node tests/test-phase579-report.cjs
+          node tests/test-phase578-candidates.cjs
+          node tests/test-phase577-lineage.cjs
+          node tests/test-phase5762-pen.cjs
+          node tests/test-phase5761-register.cjs
+          node tests/test-phase576-trace.cjs
+          node tests/test-phase575-goals.cjs
+          node tests/test-phase574-performance.cjs
+          node tests/test-phase573-lifecycle.cjs
+          node tests/test-season-command-center.cjs
+          node tests/test-breeding-planner.cjs
+          node tests/test-growout-center.cjs
+      - name: Desktop and mobile synthetic browser checks
+        run: |
+          set -eu
+          node tests/build-phase585-browser.cjs
+          node tests/build-phase584-browser.cjs
+          node tests/build-phase583-browser.cjs
+          node tests/build-phase582-browser.cjs
+          node tests/build-phase581-browser.cjs
+          node tests/build-phase580-browser.cjs
+          node tests/build-phase579-browser.cjs
+          node tests/build-phase578-browser.cjs
+          node tests/build-phase577-browser.cjs
+          node tests/build-phase5762-browser.cjs
+          node tests/build-phase5761-browser.cjs
+          node tests/build-phase576-browser.cjs
+          node tests/build-phase575-browser.cjs
+          node tests/build-phase574-browser.cjs
+          node tests/build-phase573-browser.cjs
+          node tests/build-phase572-browser.cjs
+          node tests/build-phase571-browser.cjs
+          python3 -m http.server 8765 --bind 127.0.0.1 >/tmp/fv572-http.log 2>&1 &
+          server=$!
+          trap 'kill "$server" || true' EXIT
+          for i in 1 2 3 4 5; do curl -fsS http://127.0.0.1:8765/tests/phase572-season-fixture.generated.html >/dev/null && break; sleep 1; done
+          for fixture in phase585-nursery-fixture.generated.html phase584-workload-fixture.generated.html phase583-calendar-fixture.generated.html phase582-readiness-fixture.generated.html phase581-breeding-alerts-fixture.generated.html phase580-hub-fixture.generated.html phase579-report-fixture.generated.html phase578-candidates-fixture.generated.html phase577-lineage-fixture.generated.html phase5762-pen-fixture.generated.html phase5761-register-fixture.generated.html phase576-trace-fixture.generated.html phase575-goals-fixture.generated.html phase574-performance-fixture.generated.html phase573-lifecycle-fixture.generated.html phase572-season-fixture.generated.html phase571-breeding-fixture.generated.html; do
+            for size in 1280,900 390,844; do
+              profile=$(mktemp -d)
+              timeout 45s google-chrome --headless --no-sandbox --disable-dev-shm-usage --disable-background-networking --user-data-dir="$profile" --window-size="$size" --virtual-time-budget=20000 --dump-dom "http://127.0.0.1:8765/tests/$fixture" >/tmp/fv572-dom.html 2>/tmp/fv572-chrome.log
+              python3 -c 'import re,sys; h=open("/tmp/fv572-dom.html").read(); m=re.search(r"<pre id=\"qa-result\"[^>]*>.*?</pre>",h,re.S); print(m.group(0) if m else "No QA result"); sys.exit(0 if m and "data-qa-result=\"pass\"" in h else 1)'
+              rm -rf "$profile"
+            done
+          done
