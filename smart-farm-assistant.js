@@ -179,6 +179,45 @@ function checklistData(rows,today){
  }
  return {items,total:items.length,completed:items.filter(x=>x.done).length,history};
 }
+
+// Phase 59.1: explicit shared chore alert times and read-only Central-time preview.
+// These values do not enroll a device, queue jobs, or send notifications.
+const reminderClock=t=>typeof t==='string'&&/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(t);
+const choreSource=p=>good(p)&&!breedFlag(p.is_voided)&&!breedFlag(p.fv414_practice)&&((p.fv431_task===true&&iso(p.fv431_start)&&['once','daily','weekly','monthly'].includes(p.fv431_repeat))||(p.fv431_task!==true&&p.fv_chore_definition===true&&iso(p.start_date)&&['once','daily','weekly'].includes(p.frequency)));
+const choreAlertTime=p=>reminderClock(p?.fv591_alert_time)?p.fv591_alert_time:'';
+function timedChoreRows(rows){return rows.filter(r=>r.record_type==='hatch'&&choreSource(r.payload)).map(r=>({id:String(r.id),record:r,title:name(r.payload.fv431_task===true?r.payload.fv431_title:r.payload.title,'Chore'),area:name(r.payload.fv431_task===true?r.payload.fv431_pen:r.payload.area,'Unassigned area'),time:choreAlertTime(r.payload),routine:routineOf(r.payload),legacy:r.payload.fv431_task===true})).sort((a,b)=>a.area.localeCompare(b.area)||a.title.localeCompare(b.title)||a.id.localeCompare(b.id));}
+const choreCentralFormat=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Chicago',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+function choreCentralParts(ms){const p=Object.fromEntries(choreCentralFormat.formatToParts(ms).map(x=>[x.type,x.value]));return {day:p.year+'-'+p.month+'-'+p.day,time:p.hour+':'+p.minute};}
+function choreCentralCandidates(day,time){
+ if(!iso(day)||!reminderClock(time))return [];
+ const wanted=Date.parse(day+'T'+time+':00Z'),candidates=[];
+ for(const t of [wanted-DAY,wanted,wanted+DAY]){const p=choreCentralParts(t),offset=Date.parse(p.day+'T'+p.time+':00Z')-t,c=wanted-offset,v=choreCentralParts(c);if(v.day===day&&v.time===time)candidates.push(c);}
+ return [...new Set(candidates)].sort((a,b)=>a-b);
+}
+const choreCentralInstant=(day,time)=>choreCentralCandidates(day,time)[0]??null;
+function choreQuiet(ms,settings){
+ const p=choreCentralParts(ms),a=settings.quietStart,b=settings.quietEnd,quiet=a<b?p.time>=a&&p.time<b:p.time>=a||p.time<b;
+ if(!quiet)return ms;
+ const day=a>b&&p.time>=a?shift(p.day,1):p.day;let end=choreCentralCandidates(day,b).find(t=>t>=ms)??null;
+ // Quiet-end DST gap: first actual local minute after the saved end.
+ if(end===null){const naive=Date.parse(day+'T'+b+':00Z');for(let i=1;i<=120;i++){const d=new Date(naive+i*60000).toISOString();end=choreCentralCandidates(d.slice(0,10),d.slice(11,16)).find(t=>t>=ms)??null;if(end!==null)break;}}
+ return end;
+}
+function planChoreAlerts(rows,settings,now=Date.now(),days=14){
+ if(!Array.isArray(rows)||!Number.isFinite(now)||!Number.isInteger(days)||days<1||days>30||!settings||typeof settings.enabled!=='boolean'||settings.timezone!=='America/Chicago'||typeof settings.categories?.chores!=='boolean'||typeof settings.categories?.overdue!=='boolean'||![settings.morning,settings.quietStart,settings.quietEnd].every(reminderClock)||settings.quietStart===settings.quietEnd)throw Error('Saved reminder preferences or preview dates are invalid.');
+ const today=choreCentralParts(now).day,schedules=timedChoreRows(rows),daily=new Set(),legacy=new Map(),out=[],missing=new Set(),notes={quietSkipped:0,invalidTime:0,overdueOccurrences:0,overdueTasks:0,missingTime:0};
+ for(const r of rows.filter(r=>r.record_type==='hatch'&&good(r.payload)&&!breedFlag(r.payload.is_voided)&&!breedFlag(r.payload.fv414_practice)).sort((a,b)=>String(a.created_at||'').localeCompare(String(b.created_at||''))||String(a.id).localeCompare(String(b.id)))){const p=r.payload;if(p.fv_chore_completion===true&&p.chore_id&&iso(p.completed_date))daily.add(String(p.chore_id)+'|'+p.completed_date);if(p.fv431_completion===true&&p.fv431_task_id&&iso(p.fv431_occurrence))legacy.set(String(p.fv431_task_id)+'|'+p.fv431_occurrence,p.fv431_done===true);}
+ const due=(x,d)=>x.legacy?taskDueOn(x.record.payload,d):dueOn(x.record.payload,d),done=(x,d)=>x.legacy?legacy.get(x.id+'|'+d)===true:daily.has(x.id+'|'+d);
+ const add=(category,title,area,day,time,extra={})=>{const raw=choreCentralInstant(day,time);if(raw===null){notes.invalidTime++;return false;}if(raw<now)return false;const at=choreQuiet(raw,settings);if(at===null||choreCentralParts(at).day!==day){notes.quietSkipped++;return false;}out.push({category,title,area,eventDate:day,eventTime:time,sendAt:new Date(at).toISOString(),quietAdjusted:at!==raw,...extra});return true;};
+ for(const x of schedules){
+  if(settings.categories.chores)for(let n=0;n<days;n++){const d=shift(today,n);if(!due(x,d)||done(x,d))continue;if(!x.time){missing.add(x.id);continue;}add('chores',x.title,x.area,d,x.time,{id:x.id});}
+  if(settings.categories.overdue){let count=0;for(let n=-14;n<0;n++){const d=shift(today,n);if(due(x,d)&&!done(x,d))count++;}if(count){notes.overdueOccurrences+=count;notes.overdueTasks++;}}
+ }
+ // Only already-overdue occurrences inform this single preview; don't predict future missed chores.
+ if(settings.categories.overdue&&notes.overdueOccurrences){const raw=choreCentralInstant(today,settings.morning),d=raw!==null&&raw>=now?today:shift(today,1);if(d<=shift(today,days-1))add('overdue','Overdue task summary',notes.overdueOccurrences+' unfinished occurrence(s) across '+notes.overdueTasks+' task(s) in the past 14 days; recheck before delivery',d,settings.morning,{id:'overdue'});}
+ notes.missingTime=missing.size;out.sort((a,b)=>a.sendAt.localeCompare(b.sendAt)||a.title.localeCompare(b.title)||a.id.localeCompare(b.id));return {items:out.slice(0,200),total:out.length,notes,today,days,masterEnabled:settings.enabled,schedulerActive:false};
+}
+
 function notificationCapability(env){
  if(env.isSecureContext!==true)return 'unavailable';
  if(!env.Notification||typeof env.Notification.requestPermission!=='function'||typeof env.navigator?.serviceWorker?.getRegistration!=='function')return 'unavailable';
@@ -275,11 +314,25 @@ async function assignRoutine(get,current,id,routine,expected){
  const {b,ensure}=await checkedContext(get,current);
  const q=await b.api.from('farm_records').select('id,payload').eq('farm_id',b.ctx.farm_id).eq('record_type','hatch').eq('id',id).maybeSingle();
  ensure();if(q.error)throw q.error;const p=q.data?.payload;
- if(!good(p)||!(p.fv_chore_definition===true||p.fv431_task===true)||JSON.stringify(p)!==JSON.stringify(expected))throw Error('Chore changed. Refresh before assigning its routine.');
+ if(!good(p)||!(p.fv_chore_definition===true||p.fv431_task===true)||JSON.stringify(choreCanonical(p))!==JSON.stringify(choreCanonical(expected)))throw Error('Chore changed. Refresh before assigning its routine.');
  if(routineOf(p)===routine)return 'Routine already assigned.';
  const w=await b.api.from('farm_records').update({payload:{...p,fv529_routine:routine}}).eq('farm_id',b.ctx.farm_id).eq('record_type','hatch').eq('id',id).eq('payload',JSON.stringify(p)).select('id').maybeSingle();
  ensure();if(w.error||w.data?.id!==id)throw w.error||Error('Routine could not be confirmed. Refresh before retrying.');return 'Routine saved.';
 }
+function choreCanonical(v){return Array.isArray(v)?v.map(choreCanonical):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,choreCanonical(v[k])])):v;}
+async function assignChoreAlertTime(get,current,id,time,expected){
+ if(time!==''&&!reminderClock(time))throw Error('Choose a valid Central-time alert time or leave blank.');
+ const {b,ensure}=await checkedContext(get,current);
+ const q=await b.api.from('farm_records').select('id,payload').eq('farm_id',b.ctx.farm_id).eq('record_type','hatch').eq('id',id).maybeSingle();
+ ensure();if(q.error)throw q.error;const p=q.data?.payload;
+ if(!choreSource(p)||JSON.stringify(p)!==JSON.stringify(expected))throw Error('Chore changed. Refresh before saving an alert time.');
+ if(time?choreAlertTime(p)===time:!Object.hasOwn(p,'fv591_alert_time'))return 'Alert time already set.';
+ const payload={...p};if(time)payload.fv591_alert_time=time;else delete payload.fv591_alert_time;
+ const w=await b.api.from('farm_records').update({payload}).eq('farm_id',b.ctx.farm_id).eq('record_type','hatch').eq('id',id).eq('payload',JSON.stringify(p)).select('id,payload').maybeSingle();
+ ensure();if(w.error||w.data?.id!==id||JSON.stringify(choreCanonical(w.data?.payload))!==JSON.stringify(choreCanonical(payload)))throw w.error||Error('Alert time could not be confirmed. Refresh before retrying.');
+ return time?'Chore alert time saved · '+time+' Central. No notification scheduled.':'Chore alert time removed. No notification scheduled.';
+}
+
 async function saveReminder(get,current,p,id){
  const {b,ensure}=await checkedContext(get,current);
  const read=()=>b.api.from('farm_records').select('id,payload').eq('farm_id',b.ctx.farm_id).eq('record_type','hatch').eq('id',id).maybeSingle();
@@ -310,7 +363,7 @@ async function completeChore(get,current,id,date,uuidFor,today=localDay(),legacy
  if(w.error?.code==='23505')throw Error('Completion may already be saved. Refresh before retrying.');
  if(w.error||w.data?.id!==newId)throw w.error||Error('Completion not confirmed. Refresh before retrying.');return 'Chore completed.';
 }
-if(typeof module==='object'&&module.exports)module.exports={calculate,breedingAlerts,shift,localDay,viewAlerts,prefs,reminderPayload,dueOn,taskDueOn,saveReminder,completeChore,checklistData,assignRoutine,notificationCapability,requestDevicePermission,showTestNotification,prepareBackgroundPush,queueBackgroundPush,enrollBackgroundDevice,betaPushScope,good,taskInfo};
+if(typeof module==='object'&&module.exports)module.exports={calculate,breedingAlerts,shift,localDay,viewAlerts,prefs,reminderPayload,dueOn,taskDueOn,saveReminder,completeChore,checklistData,assignRoutine,assignChoreAlertTime,planChoreAlerts,timedChoreRows,notificationCapability,requestDevicePermission,showTestNotification,prepareBackgroundPush,queueBackgroundPush,enrollBackgroundDevice,betaPushScope,good,taskInfo};
 if(!root.document)return;
 // Calendar uses the same reminder rules as the Assistant; no independent ledger.
 root.fv54CalendarSource=Object.freeze({calculate,prefs,good,taskInfo,reminderPayload,saveReminder,completeChore,dueOn,taskDueOn});
@@ -433,6 +486,32 @@ function boot(){
   }catch(e){if(nsCurrent(id,t)){clearPreview();previewStatus.textContent='Unable to calculate this preview. No notification was sent.';}}
   finally{if(nsCurrent(id,t)){nsBusy=false;nsControls();}}
  }
+ const chorePreviewBox=node('details',undefined,nsPanel);chorePreviewBox.id='fv591Preview';
+ node('summary','📅 Chore & overdue preview · Phase 59.1',chorePreviewBox);
+ node('p','Preview the next 14 days from saved chores and notification preferences in Central time. Overdue summaries count existing unfinished occurrences only. Nothing is queued or sent.',chorePreviewBox);
+ const chorePreviewLoad=btn('Preview chore and overdue alerts',chorePreviewBox,()=>previewChoreSchedules());chorePreviewLoad.id='fv591PreviewLoad';
+ const chorePreviewStatus=node('p','',chorePreviewBox);chorePreviewStatus.id='fv591PreviewStatus';chorePreviewStatus.setAttribute('role','status');
+ const chorePreviewList=node('div',undefined,chorePreviewBox);chorePreviewList.id='fv591PreviewList';chorePreviewList.style.cssText='display:grid;gap:6px;max-height:400px;overflow:auto';
+ function clearChorePreview(){chorePreviewList.replaceChildren();chorePreviewStatus.textContent='';}
+ async function previewChoreSchedules(){
+  if(nsBusy||busy||!nsLoaded||!identity||scope(bridge())!==identity)return;
+  const id=identity,t=++nsToken,b=bridge(),sourceToken=token,mt=mutation;
+  nsBusy=true;clearChorePreview();chorePreviewStatus.textContent='Reading saved settings and chores…';nsControls();
+  const current=()=>nsCurrent(id,t)&&sourceToken===token&&mt===mutation;
+  try{
+   const auth=await b.api.auth.getUser();if(!current())return;if(auth.error||auth.data?.user?.id!==b.me.id)throw Error('Session could not be verified.');
+   const result=await pushInvoke(b.api,{action:'settings',accountId:b.me.id});if(!current())return;if(result.schedulerActive!==false)throw Error('Preview settings were not confirmed.');
+   const loaded=[],ids=new Set();
+   for(let offset=0;offset<20000;offset+=500){const q=await b.api.from('farm_records').select('id,record_type,payload,created_at').eq('farm_id',b.ctx.farm_id).eq('record_type','hatch').order('id').range(offset,offset+499);if(!current())return;if(q.error||!Array.isArray(q.data))throw q.error||Error('Chore records were not confirmed.');for(const r of q.data){if(!r.id||ids.has(r.id))throw Error('Records changed during scan. Run preview again.');ids.add(r.id);loaded.push(r);}if(q.data.length<500)break;if(offset===19500)throw Error('Reminder scan limit reached.');}
+   const data=planChoreAlerts(loaded,result.settings);if(!current())return;
+   chorePreviewStatus.textContent=data.total+' possible alerts in the next 14 days · '+(data.masterEnabled?'Future alerts preference is on.':'Future alerts preference is off.')+' Preview only. Nothing queued or sent.';
+   const format=new Intl.DateTimeFormat('en-US',{timeZone:'America/Chicago',dateStyle:'medium',timeStyle:'short'});
+   for(const a of data.items){const card=node('div',undefined,chorePreviewList);card.className='card';card.style.cssText='margin:0;min-width:0;overflow-wrap:anywhere';node('strong',a.title+' · '+a.area,card);node('p',format.format(new Date(a.sendAt))+' CT'+(a.quietAdjusted?' · adjusted for quiet hours':''),card);}
+   if(data.total>data.items.length)node('p','Showing the first '+data.items.length+' alerts.',chorePreviewList);
+   node('p',data.notes.missingTime+' chore(s) without alert times · '+data.notes.quietSkipped+' outside the same-day quiet-hours window · '+data.notes.invalidTime+' invalid local times (daylight saving) · '+data.notes.overdueOccurrences+' existing overdue occurrence(s). Completed chores are excluded.',chorePreviewList).className='muted';
+  }catch(e){if(current())chorePreviewStatus.textContent='Unable to preview: '+String(e?.message||e);}
+  finally{if(nsCurrent(id,t)){if(!current()){clearChorePreview();chorePreviewStatus.textContent='Farm records refreshed. Run preview again.';}nsBusy=false;nsControls();}}
+ }
  const pilotBox=node('details',undefined,nsPanel);
  node('summary','🔔 Scheduled background test · Phase 56.3.3B BETA',pilotBox);
  node('p','Connect this private device below, then request one generic test notification. It is queued on the server for about 2–3 minutes and may arrive while FlockVault is closed. No farm or pet details are sent. This is not automatic reminder delivery.',pilotBox);
@@ -527,14 +606,14 @@ function boot(){
  let nsLoaded=false,nsBusy=false,nsPrepared=null,nsToken=0,nsRows=[],nsButtons=[];
  function nsControls(){
   const visible=betaPush&&!!identity, ready=visible&&nsLoaded&&!nsBusy;
-  vetQueue.disabled=!ready||vetJob?.state==='pending';vetCheck.disabled=!ready;vetCancel.disabled=!ready||vetJob?.state!=='pending';nsLoad.disabled=!visible||nsBusy;nsSave.disabled=!ready;previewLoad.disabled=!ready;nsPanel.hidden=!nsLoaded;
+  vetQueue.disabled=!ready||vetJob?.state==='pending';vetCheck.disabled=!ready;vetCancel.disabled=!ready||vetJob?.state!=='pending';nsLoad.disabled=!visible||nsBusy;nsSave.disabled=!ready;previewLoad.disabled=!ready;chorePreviewLoad.disabled=!ready||busy;nsPanel.hidden=!nsLoaded;
   const allowed=ready&&notificationCapability(root)==='granted';
   nsPrepare.disabled=!allowed;nsEnroll.disabled=!allowed||!nsPrepared;pilotQueue.disabled=!allowed||!nsRows.length||['pending','offered','sending'].includes(pilotJob?.state);pilotCheck.disabled=!ready;pilotCancel.disabled=!ready||!pilotJob||!['pending','offered'].includes(pilotJob.state);
   for(const e of [nsMaster,...Object.values(nsCats),nsLock,nsVet1,nsVet2,nsBills,nsMorning,nsQuietStart,nsQuietEnd,nsDeviceName])e.disabled=!ready;
   for(const e of nsButtons)e.disabled=!ready;
  }
  function nsCurrent(id,t){return !!id&&t===nsToken&&identity===id&&scope(bridge())===id;}
- function resetNotificationSettings(){clearVet();clearPilot();clearPreview();nsToken++;nsLoaded=false;nsBusy=false;nsPrepared=null;nsRows=[];nsButtons=[];nsList.replaceChildren();nsStatus.textContent='';nsDeviceName.value='';nsPanel.hidden=true;}
+ function resetNotificationSettings(){clearVet();clearPilot();clearPreview();clearChorePreview();nsToken++;nsLoaded=false;nsBusy=false;nsPrepared=null;nsRows=[];nsButtons=[];nsList.replaceChildren();nsStatus.textContent='';nsDeviceName.value='';nsPanel.hidden=true;}
  function nsApply(result,applyPrefs=true){
   const s=result.settings;
   if(!s||typeof s.enabled!=='boolean'||!s.categories||!Array.isArray(result.devices)||result.schedulerActive!==false)throw Error('Notification settings were not confirmed.');
@@ -561,11 +640,11 @@ function boot(){
   finally{if(nsCurrent(id,t)){nsBusy=false;nsControls();}}
  }
  async function loadNotificationSettings(){
-  clearPreview();nsPrepared=null;
+  clearPreview();clearChorePreview();nsPrepared=null;
   await nsAction(b=>pushInvoke(b.api,{action:'settings',accountId:b.me.id}),'Loading your notification settings…','Settings loaded. Automatic reminders are not active.');
  }
  async function saveNotificationSettings(){
-  if(!nsLoaded)return;clearPreview();
+  if(!nsLoaded)return;clearPreview();clearChorePreview();
   const settings={enabled:nsMaster.checked===true,categories:Object.fromEntries(Object.entries(nsCats).map(([k,v])=>[k,v.checked===true])),lockdownDays:Number(nsLock.value),vetHoursFirst:Number(nsVet1.value),vetHoursSecond:Number(nsVet2.value),billsDays:Number(nsBills.value),morning:nsMorning.value,quietStart:nsQuietStart.value,quietEnd:nsQuietEnd.value,timezone:'America/Chicago'};
   await nsAction(b=>pushInvoke(b.api,{action:'save-settings',accountId:b.me.id,settings}),'Saving your notification preferences…','Preferences saved privately. Automatic reminders are not active.');
  }
@@ -595,6 +674,23 @@ function boot(){
  const checklist=node('div',undefined,dailyBox);checklist.style.cssText='display:grid;gap:8px;max-height:560px;overflow:auto';
  const historyBox=node('details',undefined,dailyBox);node('summary','Last 7 days · completion history',historyBox);const historyList=node('div',undefined,historyBox);
  node('p','Chores without an assigned routine appear under Anytime. Pen groups use the area saved on each chore. History shows recorded completions by scheduled date.',dailyBox).className='muted';
+ const timeBox=node('details');timeBox.id='fv591Times';
+ node('summary','🔔 Chore alert times · Phase 59.1',timeBox);
+ node('p','Optional exact Central-time alert times for saved farm chores. Leave blank for no timed alert. This does not change the checklist or send notifications.',timeBox);
+ const timeStatus=node('p','',timeBox);timeStatus.id='fv591TimeStatus';
+ const timeMessage=node('p','',timeBox);timeMessage.setAttribute('role','status');
+ const timeList=node('div',undefined,timeBox);timeList.id='fv591TimeList';timeList.style.cssText='display:grid;gap:8px;max-height:500px;overflow:auto';
+ function drawChoreTimes(){
+  timeList.replaceChildren();if(!rows||scope(bridge())!==identity){timeStatus.textContent='Refresh reminders to load chores.';return;}
+  const data=timedChoreRows(rows),manager=bridge()?.manager===true;
+  timeStatus.textContent=data.length+' saved chore(s) · '+data.filter(x=>x.time).length+' with alert times.'+(manager?'':' Only farm managers can edit alert times.');
+  for(const x of data){const card=node('div',undefined,timeList);card.className='card';card.style.cssText='margin:0;min-width:0;overflow-wrap:anywhere';card.setAttribute('data-fv591-chore',x.id);node('strong',x.title+' · '+x.area,card);
+   if(!manager){node('p',x.time?x.time+' CT':'No timed alert',card);continue;}
+   const input=field('Alert time (Central)','input',card);input.type='time';input.value=x.time;input.disabled=busy;
+   const saveTime=btn('Save alert time',card,()=>{const value=input.value;mutate(key=>assignChoreAlertTime(bridge,key,x.id,value,x.record.payload),()=>{},timeMessage);}); 
+   const update=()=>{saveTime.disabled=busy||input.value===x.time||(input.value!==''&&!reminderClock(input.value));};input.addEventListener('change',update);input.addEventListener('input',update);update();
+  }
+ }
  const tabs=node('div');tabs.style.cssText='display:flex;flex-wrap:wrap;gap:6px;margin:12px 0';tabs.setAttribute('role','group');tabs.setAttribute('aria-label','Reminder filters');
  const tabButtons={};for(const [k,label] of [['all','All'],['today','Today'],['upcoming','Upcoming'],['overdue','Overdue']])tabButtons[k]=btn(label,tabs,()=>{view=k;savePrefs();draw();});
  const status=node('p','');status.setAttribute('role','status');
@@ -629,7 +725,7 @@ function boot(){
  function loadPrefs(){let p;try{p=JSON.parse(root.localStorage.getItem(prefKey()));}catch{}p=prefs(p);pick.value=String(p.horizon);limit.value=String(p.threshold);age.value=p.reviewDays===null?'':String(p.reviewDays);view=p.view;}
  function savePrefs(){if(!identity||scope(bridge())!==identity)return;try{root.localStorage.setItem(prefKey(),JSON.stringify(prefs({horizon:pick.value,threshold:limit.value,reviewDays:age.value,view})));}catch{}}
  function resetForm(){title.value='';area.value='';date.value=localDay();category.value='custom';repeat.value='once';routine.value='anytime';pendingCreate=null;}
- function clear(msg){token++;rows=null;loadedAt=0;list.replaceChildren();checklist.replaceChildren();historyList.replaceChildren();dailyStatus.textContent=msg;progress.max=1;progress.value=0;status.textContent=msg;for(const [k,e] of Object.entries(tabButtons)){e.textContent=k[0].toUpperCase()+k.slice(1);e.setAttribute('aria-pressed',String(k===view));e.className=k===view?'':'secondary';}button.disabled=busy;}
+ function clear(msg){token++;rows=null;loadedAt=0;timeList.replaceChildren();timeStatus.textContent=msg;clearChorePreview();list.replaceChildren();checklist.replaceChildren();historyList.replaceChildren();dailyStatus.textContent=msg;progress.max=1;progress.value=0;status.textContent=msg;for(const [k,e] of Object.entries(tabButtons)){e.textContent=k[0].toUpperCase()+k.slice(1);e.setAttribute('aria-pressed',String(k===view));e.className=k===view?'':'secondary';}button.disabled=busy;}
  function navigate(panel){if(scope(bridge())!==identity)return;if(typeof root.fv46Navigate==='function'&&doc.getElementById(panel))root.fv46Navigate(panel);else{const n=doc.querySelector('[data-fvjump="'+panel+'"]');if(n)n.click();else actionStatus.textContent='Open this section from the farm menu.';}}
  function related(a){if(['Lockdown','Expected hatch'].includes(a.kind))return ['fv461Panel','Incubators'];if(a.kind==='Brooder review')return ['groupBrooderPanel','Group graduation'];if(a.breedingHub)return ['fv571Panel','Breeding Hub'];if(a.kind==='Breeding review')return ['fvBreedingPanel','Breeding plans'];if(a.kind==='Backup reminder')return ['fvBackupPanel','Backup'];if(a.kind==='Maintenance')return ['fvMaintenancePanel','Maintenance'];if(a.kind.startsWith('Feed'))return ['fvInventoryPanel','Supplies & feed'];return null;}
  function choreFor(a){return rows?.find(r=>r.record_type==='hatch'&&(r.payload?.fv_chore_definition===true||r.payload?.fv431_task===true)&&r.id+':'+a.date===a.id);}
@@ -652,7 +748,7 @@ function boot(){
   if(shown.length>120)node('p','Showing first 120 chores. Choose a routine to narrow the list.',checklist);
   for(const d of data.history){const e=node('div',undefined,historyList);e.style.cssText='border-top:1px solid #c6d2c0;padding:6px 0';node('strong',d.date+' · '+d.completed.length+' completed',e);for(const x of d.completed.slice(0,12))node('p',x.title+' · '+x.area,e);if(d.completed.length>12)node('p','And '+(d.completed.length-12)+' more. See chore history for details.',e);}
  }
- function draw(){if(scope(bridge())!==identity){clear('Farm changed. Refresh reminders.');return;}if(!rows)return;drawChecklist();list.replaceChildren();let alerts;
+ function draw(){if(scope(bridge())!==identity){clear('Farm changed. Refresh reminders.');return;}if(!rows)return;drawChecklist();drawChoreTimes();list.replaceChildren();let alerts;
   try{if(limit.value.trim()==='')throw Error('Enter a feed threshold.');alerts=calculate(rows,localDay(),Number(pick.value),Number(limit.value),age.value.trim()===''?null:Number(age.value),true);}catch(e){status.textContent=e.message;return;}
   for(const [k,e] of Object.entries(tabButtons)){e.textContent=k[0].toUpperCase()+k.slice(1)+' ('+viewAlerts(alerts,k).length+')';e.setAttribute('aria-pressed',String(k===view));e.className=k===view?'':'secondary';}
   const shown=viewAlerts(alerts,view);status.textContent=shown.length+' of '+alerts.length+' reminders · refreshed '+new Date(loadedAt).toLocaleTimeString();
@@ -671,17 +767,17 @@ function boot(){
    if(t!==token||scope(bridge())!==id)return;rows=loaded;loadedAt=Date.now();draw();
   }catch(e){if(t===token&&scope(bridge())===id){rows=null;list.replaceChildren();checklist.replaceChildren();historyList.replaceChildren();dailyStatus.textContent='Unable to load checklist.';progress.max=1;progress.value=0;status.textContent='Unable to load reminders: '+String(e?.message||e);}}finally{if(t===token)button.disabled=busy;}}
  function controls(){save.disabled=busy;button.disabled=busy;for(const e of [title,area,date,category,repeat,routine])e.disabled=busy;draw();}
- async function mutate(action,success){if(busy||!identity||scope(bridge())!==identity||bridge()?.manager!==true)return;const id=identity,t=++mutation;busy=true;actionStatus.textContent='Saving…';controls();
-  try{const message=await action(id);if(t!==mutation||scope(bridge())!==id)return;success();actionStatus.textContent=message;}
-  catch(e){if(t===mutation&&scope(bridge())===id)actionStatus.textContent='Not confirmed: '+String(e?.message||e);}
-  finally{if(t===mutation&&scope(bridge())===id){busy=false;controls();await refresh();}}
+ async function mutate(action,success,messageEl=actionStatus){if(busy||!identity||scope(bridge())!==identity||bridge()?.manager!==true)return;const id=identity,t=++mutation;busy=true;messageEl.textContent='Saving…';controls();nsControls();
+  try{const message=await action(id);if(t!==mutation||scope(bridge())!==id)return;success();messageEl.textContent=message;}
+  catch(e){if(t===mutation&&scope(bridge())===id)messageEl.textContent='Not confirmed: '+String(e?.message||e);}
+  finally{if(t===mutation&&scope(bridge())===id){busy=false;controls();nsControls();await refresh();}}
  }
  function create(){let p;try{p=reminderPayload(category.value,title.value,area.value,date.value,repeat.value,routine.value);const signature=JSON.stringify(p);if(!pendingCreate||pendingCreate.signature!==signature)pendingCreate={signature,id:root.crypto.randomUUID()};}catch(e){actionStatus.textContent=e.message;return;}const id=pendingCreate.id;mutate(key=>saveReminder(bridge,key,p,id),()=>{resetForm();addBox.open=false;});}
  async function uuidFor(input){const b=new Uint8Array(await root.crypto.subtle.digest('SHA-256',new TextEncoder().encode(input)));b[6]=(b[6]&15)|128;b[8]=(b[8]&63)|128;const h=Array.from(b.slice(0,16),x=>x.toString(16).padStart(2,'0')).join('');return h.slice(0,8)+'-'+h.slice(8,12)+'-'+h.slice(12,16)+'-'+h.slice(16,20)+'-'+h.slice(20);}
  function finish(chore,a){if(busy||!root.confirm('Mark '+a.title+' complete for '+a.date+'?'))return;mutate(key=>completeChore(bridge,key,chore.id,a.date,uuidFor,localDay(),chore.payload.fv431_task===true),()=>{});}
  for(const e of [pick,limit,age])e.addEventListener('change',()=>{savePrefs();draw();});
  let lastManager=null;
- function sync(){const b=bridge(),id=scope(b),manager=b?.manager===true;if(id!==identity){identity=id;mutation++;notifyToken++;notifyBusy=false;notifyMessage.textContent='';pushToken++;pushLocked=false;pushPrepared=null;pushStatus.textContent='';resetNotificationSettings();drawNotificationState();busy=false;resetForm();routineFilter.value='all';completedToggle.checked=false;historyBox.open=false;loadPrefs();actionStatus.textContent='';clear(id?'Refresh reminders to load your farm.':'');wasVisible=false;controls();}
+ function sync(){const b=bridge(),id=scope(b),manager=b?.manager===true;if(id!==identity){identity=id;mutation++;notifyToken++;notifyBusy=false;notifyMessage.textContent='';pushToken++;pushLocked=false;pushPrepared=null;pushStatus.textContent='';resetNotificationSettings();drawNotificationState();busy=false;resetForm();routineFilter.value='all';completedToggle.checked=false;historyBox.open=false;loadPrefs();actionStatus.textContent='';timeMessage.textContent='';clear(id?'Refresh reminders to load your farm.':'');wasVisible=false;controls();}
   if(manager!==lastManager){lastManager=manager;addBox.hidden=!manager;draw();}
   if(notificationCapability(root)!==previousPermission)drawNotificationState();section.hidden=!id;const visible=!!id&&target.getClientRects().length>0;if(visible&&!wasVisible&&!button.disabled)refresh();wasVisible=visible;
  }
