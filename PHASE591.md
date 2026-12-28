@@ -1,0 +1,4 @@
+# Phase 59.1 — BETA chore alert times
+- Optional manager-edited `fv591_alert_time` (HH:MM, America/Chicago) in existing chore/task payload. Blank removes only this property. Optimistic full-payload match and authenticated farm scope; no schema change.
+- Smart notification settings contain a new read-only 14-day chore/overdue preview; reads fresh scoped chore records and saved account settings. Excludes practice and completed occurrences. DST gap skipped, repeated hour uses first occurrence, quiet hours defer only within the same local date. No past-time backfill. One overdue summary reflects the existing previous 14 days, not future missed occurrences.
+- Existing reminders/checklists and server preview unchanged. No scheduler, queues, pushes, or LIVE deployment in this phase. Preview requires saved settings access, but does not require a connected device. Future delivery would require separate server-side revalidation, idempotency, access controls, and approval.
