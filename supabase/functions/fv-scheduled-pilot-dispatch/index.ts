@@ -2,6 +2,7 @@
 // No dispatch request can specify a destination or message; service-only atomic claim retrieves enrollment.
 import {createClient} from "npm:@supabase/supabase-js@2.49.4";
 import webpush from "npm:web-push@3.6.7";
+import {choreTestCandidate,readChoreTestRows,fingerprint} from "./chore.mjs";
 import {subscriptionOf,isWnsHost} from "./subscription.ts";
 const project="tyvyujedkecxdqdbuoii",url=Deno.env.get("SUPABASE_URL")||"";
 if(url!=="https://"+project+".supabase.co")throw Error("BETA only.");
@@ -22,14 +23,28 @@ Deno.serve(async(req)=>{
   try{
    const sub=subscriptionOf({endpoint:d.endpoint,keys:{p256dh:d.p256dh,auth:d.auth_key}});
    const keys=await admin.from("fv_push_test_key").select("public_key,private_key").eq("id",true).single();
+   // The job's metadata is service-only. A missing/invalid row fails closed.
+   const job=await admin.from("fv_pilot_jobs").select("id,state,due_at,expires_at,chore_test").eq("id",body.id).eq("state","sending").maybeSingle();
+   if(job.error||!job.data)throw Error("Job unavailable");
+   const chore=job.data.chore_test;
+   let valid=true;
+   if(chore){
+    valid=false;
+    if(sub&&uuid(chore.id)&&typeof chore.date==="string"&&await fingerprint(d.endpoint,d.p256dh,d.auth_key)===chore.fingerprint){
+     const pref=await admin.from("fv_notification_preferences").select("settings").eq("user_id",d.user_id).maybeSingle();
+     if(pref.error)throw Error("Preferences unavailable");
+     const rows=await readChoreTestRows(admin,d.farm_id,chore.id,chore.date);
+     valid=!!choreTestCandidate(rows,pref.data?.settings,chore.id,chore.date,new Date(job.data.due_at).toISOString(),Date.now(),true);
+    }
+   }
    // Recheck current enrollment and membership immediately before any external send.
    const device=await admin.from("fv_notification_devices").select("id").eq("id",d.device_id).eq("user_id",d.user_id).eq("endpoint",d.endpoint).eq("p256dh",d.p256dh).eq("auth_key",d.auth_key).maybeSingle();
    const member=await admin.from("farm_members").select("farm_id").eq("farm_id",d.farm_id).eq("user_id",d.user_id).maybeSingle();
-   if(!device.data||device.error||!member.data||member.error)state="canceled";
+   if(!valid||!device.data||device.error||!member.data||member.error||Date.parse(job.data.expires_at)<=Date.now())state="canceled";
    else if(sub&&!keys.error&&keys.data){
     // Deliberately no private content and no retries after ambiguous provider outcomes.
-    await webpush.sendNotification(sub,JSON.stringify({type:"fv5633b-scheduled-test",id:body.id}),{
-     TTL:60,urgency:"normal",timeout:10000,
+    await webpush.sendNotification(sub,JSON.stringify({type:chore?"fv592-chore-test":"fv5633b-scheduled-test",id:body.id}),{
+     TTL:chore?Math.max(0,Math.min(60,Math.floor((Date.parse(job.data.expires_at)-Date.now())/1000))):60,urgency:"normal",timeout:10000,
      ...(isWnsHost(new URL(sub.endpoint).hostname)?{headers:{"X-WNS-Type":"wns/raw"}}:{}),
      vapidDetails:{subject:"https://clicksons26.github.io/FlockVault-Testing/",publicKey:keys.data.public_key,privateKey:keys.data.private_key}
     });
