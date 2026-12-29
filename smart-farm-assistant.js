@@ -492,7 +492,22 @@ function boot(){
  const chorePreviewLoad=btn('Preview chore and overdue alerts',chorePreviewBox,()=>previewChoreSchedules());chorePreviewLoad.id='fv591PreviewLoad';
  const chorePreviewStatus=node('p','',chorePreviewBox);chorePreviewStatus.id='fv591PreviewStatus';chorePreviewStatus.setAttribute('role','status');
  const chorePreviewList=node('div',undefined,chorePreviewBox);chorePreviewList.id='fv591PreviewList';chorePreviewList.style.cssText='display:grid;gap:6px;max-height:400px;overflow:auto';
- function clearChorePreview(){chorePreviewList.replaceChildren();chorePreviewStatus.textContent='';}
+ const choreTestBox=node('details',undefined,chorePreviewBox);choreTestBox.id='fv592Test';
+ node('summary','🔔 Timed chore notification test · Phase 59.2 BETA',choreTestBox);
+ node('p','Set a saved, unfinished chore alert 3–60 minutes from now (Central time). Save enabled future reminders and daily chores in notification preferences, refresh the preview, and connect this device. Choose one eligible occurrence. The server will attempt one generic private notification at the saved time; no recurring alerts are enabled. Quiet-hour-adjusted alerts are not eligible for this test.',choreTestBox);
+ const choreTestSelect=field('Select upcoming chore test','select',choreTestBox);
+ const choreTestButton=btn('Queue timed chore test',choreTestBox,()=>queueChoreTest());
+ const choreTestCheck=btn('Check chore test status',choreTestBox,()=>pilotRequest('status'));
+ const choreTestCancel=btn('Cancel chore test',choreTestBox,()=>pilotJob?.id?pilotRequest('cancel',{id:pilotJob.id}):undefined);
+ const choreTestStatus=node('p','',choreTestBox);choreTestStatus.setAttribute('role','status');
+ let choreChoices=[];
+ const selectedChoreTest=()=>choreChoices.find(x=>x.key===choreTestSelect.value&&Date.parse(x.sendAt)-Date.now()>=180000&&Date.parse(x.sendAt)-Date.now()<=3600000);
+ function setChoreChoices(data){
+  choreChoices=data?.masterEnabled?data.items.filter(a=>a.category==='chores'&&!a.quietAdjusted&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(a.id)&&Date.parse(a.sendAt)-Date.now()>=180000&&Date.parse(a.sendAt)-Date.now()<=3600000).map(a=>({...a,key:a.id+'|'+a.eventDate})):[];choreTestSelect.replaceChildren();
+  options(choreTestSelect,[['',choreChoices.length?'Choose chore occurrence':'No eligible chore in the next hour'],...choreChoices.map(a=>[a.key,a.title+' · '+a.eventTime+' CT'])]);choreTestSelect.value='';
+ }
+ choreTestSelect.addEventListener('change',()=>nsControls());
+ function clearChorePreview(){chorePreviewList.replaceChildren();chorePreviewStatus.textContent='';setChoreChoices(null);}
  async function previewChoreSchedules(){
   if(nsBusy||busy||!nsLoaded||!identity||scope(bridge())!==identity)return;
   const id=identity,t=++nsToken,b=bridge(),sourceToken=token,mt=mutation;
@@ -503,7 +518,7 @@ function boot(){
    const result=await pushInvoke(b.api,{action:'settings',accountId:b.me.id});if(!current())return;if(result.schedulerActive!==false)throw Error('Preview settings were not confirmed.');
    const loaded=[],ids=new Set();
    for(let offset=0;offset<20000;offset+=500){const q=await b.api.from('farm_records').select('id,record_type,payload,created_at').eq('farm_id',b.ctx.farm_id).eq('record_type','hatch').order('id').range(offset,offset+499);if(!current())return;if(q.error||!Array.isArray(q.data))throw q.error||Error('Chore records were not confirmed.');for(const r of q.data){if(!r.id||ids.has(r.id))throw Error('Records changed during scan. Run preview again.');ids.add(r.id);loaded.push(r);}if(q.data.length<500)break;if(offset===19500)throw Error('Reminder scan limit reached.');}
-   const data=planChoreAlerts(loaded,result.settings);if(!current())return;
+   const data=planChoreAlerts(loaded,result.settings);if(!current())return;setChoreChoices(data);
    chorePreviewStatus.textContent=data.total+' possible alerts in the next 14 days · '+(data.masterEnabled?'Future alerts preference is on.':'Future alerts preference is off.')+' Preview only. Nothing queued or sent.';
    const format=new Intl.DateTimeFormat('en-US',{timeZone:'America/Chicago',dateStyle:'medium',timeStyle:'short'});
    for(const a of data.items){const card=node('div',undefined,chorePreviewList);card.className='card';card.style.cssText='margin:0;min-width:0;overflow-wrap:anywhere';node('strong',a.title+' · '+a.area,card);node('p',format.format(new Date(a.sendAt))+' CT'+(a.quietAdjusted?' · adjusted for quiet hours':''),card);}
@@ -520,29 +535,30 @@ function boot(){
  const pilotCancel=btn('Cancel scheduled test',pilotBox,()=>pilotJob?.id?pilotRequest('cancel',{id:pilotJob.id}):undefined);
  const pilotStatus=node('p','',pilotBox);pilotStatus.setAttribute('role','status');
  let pilotJob=null;
- function clearPilot(){pilotJob=null;pilotStatus.textContent='';}
- function pilotWorkerReady(worker){
+ function pilotMessage(message){pilotStatus.textContent=message;choreTestStatus.textContent=message;}
+ function clearPilot(){pilotJob=null;pilotMessage('');}
+ function pilotWorkerReady(worker,chore=false){
   if(typeof worker?.postMessage!=='function'||typeof root.MessageChannel!=='function')return Promise.resolve(false);
   return new Promise(resolve=>{
    const channel=new root.MessageChannel();let done=false;
    const finish=ok=>{if(done)return;done=true;root.clearTimeout(timer);channel.port1.close();resolve(ok);};
    const timer=root.setTimeout(()=>finish(false),1800);
-   channel.port1.onmessage=e=>finish(e.data?.type==='fv5633b-ready');
-   try{worker.postMessage({type:'fv5633b-check-ready'},[channel.port2]);}catch{finish(false);}
+   channel.port1.onmessage=e=>finish(e.data?.type===(chore?'fv592-ready':'fv5633b-ready'));
+   try{worker.postMessage({type:chore?'fv592-check-ready':'fv5633b-check-ready'},[channel.port2]);}catch{finish(false);}
   });
  }
  async function pilotRequest(action,extra={}){
   if(nsBusy||!nsLoaded||!identity||!betaPush)return;
   const id=identity,t=++nsToken,b=bridge();if(!b)return;
-  nsBusy=true;pilotStatus.textContent='Checking scheduled test…';nsControls();
+  nsBusy=true;pilotMessage('Checking scheduled test…');nsControls();
   try{
    const payload={action,accountId:b.me.id,farmId:b.ctx.farm_id,...extra};
-   if(action==='queue'){
+   if(action==='queue'||action==='queue-chore'){
     if(notificationCapability(root)!=='granted')throw Error('Enable notifications first.');
     const expected=betaPushScope(root),reg=await root.navigator.serviceWorker.getRegistration(expected);
     if(!nsCurrent(id,t))return;
     if(!reg?.active||reg.scope!==expected)throw Error('Reload BETA to prepare this device.');
-    const ready=await pilotWorkerReady(reg.active);
+    const ready=await pilotWorkerReady(reg.active,action==='queue-chore');
     if(!nsCurrent(id,t))return;
     if(!ready)throw Error('The scheduled-test update has not loaded on this device. Refresh BETA and try again.');
     const sub=await reg.pushManager.getSubscription();
@@ -557,18 +573,22 @@ function boot(){
    if(error){let msg='Test not confirmed. Check status before retrying.';try{const d=await error.context?.json();if(typeof d?.error==='string')msg=d.error;}catch{}throw Error(msg);}
    if(!data||!Object.prototype.hasOwnProperty.call(data,'job'))throw Error('Test status not confirmed.');
    pilotJob=data.job;
-   if(!pilotJob)pilotStatus.textContent='No scheduled test in this signed-in session.';
+   if(!pilotJob)pilotMessage('No scheduled test in this signed-in session.');
    else{
     const labels={pending:'Scheduled on server. Close BETA now and check notifications in about 2–3 minutes.',offered:'Server started dispatch. Check your notification tray.',sending:'Delivery attempt in progress.',accepted:'Push provider accepted the test. Check your notification tray for actual receipt.',canceled:'Scheduled test canceled.',expired:'Scheduled test expired. No receipt confirmed.',failed:'Scheduled test could not be delivered.',uncertain:'Delivery not confirmed; there is no automatic retry.'};
-    pilotStatus.textContent=labels[pilotJob.state]||'Unknown test status.';
-    if(pilotJob.state==='pending'&&pilotJob.due_at)pilotStatus.textContent+=' Earliest attempt: '+new Intl.DateTimeFormat('en-US',{timeZone:'America/Chicago',hour:'numeric',minute:'2-digit'}).format(new Date(pilotJob.due_at))+' CT.';
+    let message=(pilotJob.chore_test?'Timed chore test · ':'')+(pilotJob.chore_test&&pilotJob.state==='pending'?'Scheduled on server. Close BETA without signing out and wait until the saved time (allow up to two minutes).':labels[pilotJob.state]||'Unknown test status.');
+    if(pilotJob.state==='pending'&&pilotJob.due_at)message+=' Earliest attempt: '+new Intl.DateTimeFormat('en-US',{timeZone:'America/Chicago',hour:'numeric',minute:'2-digit'}).format(new Date(pilotJob.due_at))+' CT.';pilotMessage(message);
    }
-  }catch(e){if(nsCurrent(id,t))pilotStatus.textContent='Not confirmed: '+String(e?.message||e);}
+  }catch(e){if(nsCurrent(id,t))pilotMessage('Not confirmed: '+String(e?.message||e));}
   finally{if(nsCurrent(id,t)){nsBusy=false;nsControls();}}
  }
  function queuePilot(){
   if(nsBusy||!nsLoaded||!root.confirm('Send ONE generic scheduled test to this private device while BETA is closed?'))return;
   return pilotRequest('queue',{id:root.crypto.randomUUID(),consent:true});
+ }
+ function queueChoreTest(){
+  const a=selectedChoreTest();if(nsBusy||busy||!nsLoaded||!a||!root.confirm('Queue ONE private timed chore notification for '+a.eventDate+' '+a.eventTime+' Central time? No farm details will be sent.'))return;
+  return pilotRequest('queue-chore',{id:root.crypto.randomUUID(),consent:true,choreId:a.id,eventDate:a.eventDate,sendAt:a.sendAt});
  }
  const vetBox=node('details',undefined,nsPanel);
  node('summary','🐾 Vet alert rehearsal · Phase 56.3.4A BETA',vetBox);
@@ -609,6 +629,7 @@ function boot(){
   vetQueue.disabled=!ready||vetJob?.state==='pending';vetCheck.disabled=!ready;vetCancel.disabled=!ready||vetJob?.state!=='pending';nsLoad.disabled=!visible||nsBusy;nsSave.disabled=!ready;previewLoad.disabled=!ready;chorePreviewLoad.disabled=!ready||busy;nsPanel.hidden=!nsLoaded;
   const allowed=ready&&notificationCapability(root)==='granted';
   nsPrepare.disabled=!allowed;nsEnroll.disabled=!allowed||!nsPrepared;pilotQueue.disabled=!allowed||!nsRows.length||['pending','offered','sending'].includes(pilotJob?.state);pilotCheck.disabled=!ready;pilotCancel.disabled=!ready||!pilotJob||!['pending','offered'].includes(pilotJob.state);
+  choreTestSelect.disabled=!ready||busy;choreTestButton.disabled=!allowed||busy||!nsRows.length||!selectedChoreTest()||['pending','offered','sending'].includes(pilotJob?.state);choreTestCheck.disabled=!ready;choreTestCancel.disabled=!ready||!pilotJob||!['pending','offered'].includes(pilotJob.state);
   for(const e of [nsMaster,...Object.values(nsCats),nsLock,nsVet1,nsVet2,nsBills,nsMorning,nsQuietStart,nsQuietEnd,nsDeviceName])e.disabled=!ready;
   for(const e of nsButtons)e.disabled=!ready;
  }

@@ -12,7 +12,7 @@ function client(){
  },from(table){let filters={},patch;
   const q={select(){return q},eq(k,v){filters[k]=v;return q},in(){return q},order(){return q},limit(){return q},update(p){patch=p;return q},delete(){return q},
    async single(){assert.equal(table,'fv_push_test_key');return {data:{public_key:'pub',private_key:'priv'}};},
-   async maybeSingle(){if(table==='farm_members'){assert.equal(filters.user_id,uid);assert.equal(filters.farm_id,farm);return {data:member?{farm_id:farm}:null};}if(table==='fv_notification_devices')return {data:{id}};assert.equal(table,'fv_pilot_jobs');assert.equal(filters.user_id,uid);assert.equal(filters.session_id,sid);return {data:{id,state:'pending'}};},
+   async maybeSingle(){if(table==='farm_members'){assert.equal(filters.user_id,uid);assert.equal(filters.farm_id,farm);return {data:member?{farm_id:farm}:null};}if(table==='fv_notification_devices')return {data:{id}};assert.equal(table,'fv_pilot_jobs');if(filters.state==='sending')return {data:{id,state:'sending',expires_at:new Date(Date.now()+120000).toISOString(),chore_test:null}};assert.equal(filters.user_id,uid);assert.equal(filters.session_id,sid);return {data:{id,state:'pending'}};},
    then(resolve){updates.push({table,patch,filters});return Promise.resolve({data:[]}).then(resolve);}};
    return q;
  }};

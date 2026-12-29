@@ -33,7 +33,12 @@ const {prepareBackgroundPush,queueBackgroundPush,betaPushScope}=require('../smar
  listeners.push({data:{json:()=>({type:'fv5633b-scheduled-test',id,body:'PRIVATE',url:'https://evil.example'})},waitUntil:p=>pending=p});await pending;
  assert.equal(shown.length,2);assert.match(shown[1].title,/Scheduled test/);assert(!JSON.stringify(shown[1]).includes('PRIVATE'));assert.equal(shown[1].opts.tag,'flockvault-5633b-scheduled-test-'+id);
  listeners.notificationclick({notification:{tag:shown[1].opts.tag,data:shown[1].opts.data,close(){closed++;}},waitUntil:p=>pending=p});await pending;assert.equal(closed,2);
+ listeners.message({data:{type:'fv592-check-ready'},ports:[{postMessage:x=>ready=x.type}]});assert.equal(ready,'fv592-ready');
+ listeners.push({data:{json:()=>({type:'fv592-chore-test',id:'bad'})},waitUntil:p=>pending=p});assert.equal(shown.length,2);
+ listeners.push({data:{json:()=>({type:'fv592-chore-test',id,body:'PRIVATE',url:'https://evil.example'})},waitUntil:p=>pending=p});await pending;assert.equal(shown.length,3);assert.match(shown[2].title,/Chore reminder test/);assert(!JSON.stringify(shown[2]).includes('PRIVATE'));
+ listeners.notificationclick({notification:{tag:shown[2].opts.tag,data:shown[2].opts.data,close(){closed++;}},waitUntil:p=>pending=p});await pending;assert.equal(closed,3);
  self.registration.scope='https://clicksons26.github.io/FlockVault-Web/';
- listeners.push({data:{json:()=>({type:'fv5631-background-test'})},waitUntil:p=>pending=p});assert.equal(shown.length,2);listeners.push({data:{json:()=>({type:'fv5633b-scheduled-test',id})},waitUntil:p=>pending=p});assert.equal(shown.length,2);
+ listeners.push({data:{json:()=>({type:'fv592-chore-test',id})},waitUntil:p=>pending=p});assert.equal(shown.length,3);
+ listeners.push({data:{json:()=>({type:'fv5631-background-test'})},waitUntil:p=>pending=p});assert.equal(shown.length,3);listeners.push({data:{json:()=>({type:'fv5633b-scheduled-test',id})},waitUntil:p=>pending=p});assert.equal(shown.length,3);
  console.log('PASS: opt-in, BETA-only scope, server handoff, account/permission changes, key matching, fixed notification, scoped click routing.');
 })().catch(e=>{console.error(e);process.exitCode=1;});

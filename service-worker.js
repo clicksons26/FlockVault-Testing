@@ -1,5 +1,5 @@
 /* FlockVault offline app-shell cache v1. This does NOT queue or sync farm records. */
-const CACHE = 'fv-testing-shell-v1-591-chore-alert-times-588-next-season-planning-587-season-next-steps-586-goal-progress-review-585-nursery-readiness-584-incubation-workload-family564-reptiles-5832-saved-incubation-list-5831-all-incubations-583-breeding-calendar-582-readiness-581-breeding-alerts-580-hub-579-season-report-578-candidates-577-lineage-5762-manual-pen-5761-existing-register-576-traceability-575-season-targets-574-performance-573-breeding-group-lifecycle-572-5711-5634a-vet-rehearsal-5633b-scheduled-pilot-5622-puppy-history';
+const CACHE = 'fv-testing-shell-v1-592-timed-chore-pilot-591-chore-alert-times-588-next-season-planning-587-season-next-steps-586-goal-progress-review-585-nursery-readiness-584-incubation-workload-family564-reptiles-5832-saved-incubation-list-5831-all-incubations-583-breeding-calendar-582-readiness-581-breeding-alerts-580-hub-579-season-report-578-candidates-577-lineage-5762-manual-pen-5761-existing-register-576-traceability-575-season-targets-574-performance-573-breeding-group-lifecycle-572-5711-5634a-vet-rehearsal-5633b-scheduled-pilot-5622-puppy-history';
 const CORE = ['./','./index.html','./founding-flock.js','./feedback-center.js','./smart-farm-assistant.js','./sales-center.js','./trade-center.js','./egg-inventory.js','./acquisitions.js','./production-center.js','./feed-center.js','./health-center.js','./recovery-center.js','./task-center.js','./quick-log.js','./reservations-center.js','./backup-center.js','./farm-calendar.js','./family-center.js','./growout-center.js','./breeding-planner.js','./manifest.webmanifest','./icons/flockvault-192.png','./icons/flockvault-512.png','./assets/founding-tribute.png','./assets/founding-roosters.png','./assets/colt-ford-dashboard.png'];
 const SUPABASE_CDN = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js';
 self.addEventListener('install',event=>event.waitUntil((async()=>{const cache=await caches.open(CACHE);await cache.addAll(CORE);try{await cache.add(new Request(SUPABASE_CDN,{mode:'cors'}));}catch(e){console.warn('Optional CDN caching failed',e);}await self.skipWaiting();})()));
@@ -9,14 +9,19 @@ self.addEventListener('fetch',event=>{const req=event.request;if(req.method!=='G
 /* Version handshake prevents queueing while an older worker is still installed. */
 self.addEventListener('message',event=>{
  if(event.data?.type==='fv5633b-check-ready'&&new URL(self.registration.scope).pathname.toLowerCase()==='/flockvault-testing/'&&event.ports?.[0])event.ports[0].postMessage({type:'fv5633b-ready'});
+ if(event.data?.type==='fv592-check-ready'&&new URL(self.registration.scope).pathname.toLowerCase()==='/flockvault-testing/'&&event.ports?.[0])event.ports[0].postMessage({type:'fv592-ready'});
 });
 /* Phase 56.3.1: a transport-only BETA test. Accept only a fixed marker, never display remote text or links. */
 self.addEventListener('push',event=>{
  let data;try{data=event.data?.json();}catch{return;}
  const pilot=data?.type==='fv5633b-scheduled-test'&&typeof data.id==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(data.id);
- if(data?.type!=='fv5631-background-test'&&!pilot)return;
+ const chore=data?.type==='fv592-chore-test'&&typeof data.id==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(data.id);
+ if(data?.type!=='fv5631-background-test'&&!pilot&&!chore)return;
  const scope=new URL(self.registration.scope);
  if(scope.pathname.toLowerCase()!=='/flockvault-testing/')return;
+ if(chore){
+  event.waitUntil(self.registration.showNotification('FlockVault BETA · Chore reminder test',{body:'A saved chore reminder is due. Open FlockVault to review it.',tag:'flockvault-592-chore-test-'+data.id,icon:new URL('icons/flockvault-192.png',scope).href,data:{fv592Test:true}}));return;
+ }
  if(pilot){
   event.waitUntil(self.registration.showNotification('FlockVault BETA · Scheduled test',{
    body:'Your device received a scheduled server notification. No farm details were included.',
@@ -35,7 +40,8 @@ self.addEventListener('notificationclick',event=>{
  const local=event.notification.tag==='flockvault-530-test'&&event.notification.data?.fv530Test===true;
  const background=event.notification.tag==='flockvault-5631-background-test'&&event.notification.data?.fv5631Test===true&&new URL(self.registration.scope).pathname.toLowerCase()==='/flockvault-testing/';
  const pilot=event.notification.data?.fv5633bTest===true&&/^flockvault-5633b-scheduled-test-[0-9a-f-]{36}$/i.test(event.notification.tag)&&new URL(self.registration.scope).pathname.toLowerCase()==='/flockvault-testing/';
- if(!local&&!background&&!pilot)return;
+ const chore=event.notification.data?.fv592Test===true&&/^flockvault-592-chore-test-[0-9a-f-]{36}$/i.test(event.notification.tag)&&new URL(self.registration.scope).pathname.toLowerCase()==='/flockvault-testing/';
+ if(!local&&!background&&!pilot&&!chore)return;
  event.notification.close();
  event.waitUntil((async()=>{
   const scope=new URL(self.registration.scope);
