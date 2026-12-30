@@ -22,7 +22,9 @@ function validate(v,old){
  if(due_date&&!validDate(due_date))throw Error('Choose a valid target date.');
  if(assigned_to.length>80||notes.length>2000)throw Error('Assigned to must be 80 characters or fewer; notes 2,000 or fewer.');
  if(raw&&!/^\d{1,10}(?:\.\d{1,2})?$/.test(raw))throw Error('Enter an estimated budget of zero or more, with up to two decimals.');
- return {title,category,status,due_date,assigned_to,budget_estimate:raw===''?null:Number(raw),notes,steps:checklist(v.steps,old?.steps||[]),materials:checklist(v.materials,old?.materials||[])};
+ const completion=Object.hasOwn(v,'completed_on')?(v.completed_on||null):(old?.status==='completed'?old.completed_on||null:null);
+ if(status==='completed'&&completion&&(!validDate(completion)||completion>todayCT()))throw Error('Choose a completion date through today.');
+ return {title,category,status,due_date,...(Object.hasOwn(v,'completed_on')?{completed_on:status==='completed'?completion:null}:{}),assigned_to,budget_estimate:raw===''?null:Number(raw),notes,steps:checklist(v.steps,old?.steps||[]),materials:checklist(v.materials,old?.materials||[])};
 }
 function progress(row){
  const s=safeChecklist(row.steps),m=safeChecklist(row.materials),stepsDone=s.filter(x=>x.done).length,materialsDone=m.filter(x=>x.done).length;
@@ -59,6 +61,8 @@ function boot(){
  const category=field('Category','select',fields);opts(category,Object.entries(CATEGORIES));
  const state=field('Status','select',fields);opts(state,Object.entries(STATES));
  const due=field('Target date (optional)','input',fields,'date');due.min='1900-01-01';due.max='2100-12-31';
+ const completed=field('Actual completion date (optional for older projects)','input',fields,'date');completed.min='1900-01-01';completed.max=todayCT();completed.disabled=true;
+ state.addEventListener('change',()=>{if(state.value==='completed'&&editing?.status!=='completed'&&!completed.value)completed.value=todayCT();if(state.value!=='completed')completed.value='';controls();});
  const assign=field('Assigned to (optional)','input',fields,'text');assign.maxLength=80;
  const budget=field('Estimated budget ($, optional)','input',fields,'number');budget.min='0';budget.max='9999999999.99';budget.step='0.01';
  const steps=field('Project steps (one per line)','textarea',form);steps.rows=4;steps.maxLength=14100;steps.placeholder='Set posts\nAttach fencing\nInstall gate';
@@ -80,16 +84,16 @@ function boot(){
   const s=session(),ready=!!s&&s.key===key&&loaded&&!busy,edit=ready&&s.manager;
   add.disabled=!edit;refreshBtn.disabled=!s||s.key!==key||busy;exportBtn.disabled=!ready;
   for(const e of [filter,categoryFilter,search])e.disabled=!ready;
-  for(const e of [title,category,state,due,assign,budget,steps,materials,notes,save])e.disabled=!edit;cancel.disabled=busy;
+  for(const e of [title,category,state,due,assign,budget,steps,materials,notes,save])e.disabled=!edit;completed.disabled=!edit||state.value!=='completed';completed.max=todayCT();cancel.disabled=busy;
   for(const e of list.querySelectorAll('button, input'))e.disabled=!edit||e.dataset?.projectArchived==='true';
  }
- function closeForm(){editing=null;pending=null;form.hidden=true;formStatus.textContent='';title.value='';category.value='pens';state.value='planned';due.value='';assign.value='';budget.value='';steps.value='';materials.value='';notes.value='';controls();}
+ function closeForm(){editing=null;pending=null;form.hidden=true;formStatus.textContent='';title.value='';category.value='pens';state.value='planned';due.value='';completed.value='';assign.value='';budget.value='';steps.value='';materials.value='';notes.value='';controls();}
  function reset(s){token++;key=s?.key||'';busy=false;loaded=false;rows=[];wasVisible=false;expanded.clear();filter.value='active';categoryFilter.value='all';search.value='';closeForm();list.replaceChildren();summary.textContent='';status.textContent=s?'Open Farm Projects to load your farm’s records.':'Sign in to load projects.';controls();}
  function sync(){const s=session();if((s?.key||'')!==key)reset(s);panel.hidden=!s;const visible=!!s&&panel.getClientRects().length>0;if(visible&&!wasVisible&&!busy)void refresh();wasVisible=visible;}
  function openForm(r=null){
   const s=session();if(!s?.manager||s.key!==key||busy||!loaded||r?.archived_at)return;
   editing=r;pending=null;form.hidden=false;formTitle.textContent=r?'Edit project':'New project';formStatus.textContent='';
-  title.value=r?.title||'';category.value=r?.category||'pens';state.value=r?.status||'planned';due.value=r?.due_date||'';assign.value=r?.assigned_to||'';budget.value=r?.budget_estimate??'';steps.value=(r?.steps||[]).map(x=>x.label).join('\n');materials.value=(r?.materials||[]).map(x=>x.label).join('\n');notes.value=r?.notes||'';controls();form.scrollIntoView?.({block:'nearest'});title.focus?.();
+  title.value=r?.title||'';category.value=r?.category||'pens';state.value=r?.status||'planned';due.value=r?.due_date||'';completed.value=r?.completed_on||'';assign.value=r?.assigned_to||'';budget.value=r?.budget_estimate??'';steps.value=(r?.steps||[]).map(x=>x.label).join('\n');materials.value=(r?.materials||[]).map(x=>x.label).join('\n');notes.value=r?.notes||'';controls();form.scrollIntoView?.({block:'nearest'});title.focus?.();
  }
  function render(){
   list.replaceChildren();summary.textContent='';if(!loaded){controls();return;}const s=session();if(!s||s.key!==key){controls();return;}
@@ -98,7 +102,7 @@ function boot(){
   summary.textContent=result.length+' matching project(s) · '+active.filter(r=>r.status==='in_progress').length+' in progress · '+late+' overdue'+(!s.manager?' · Read-only access':'')+(result.length>150?' · First 150 shown; use filters to narrow.':'');
   for(const r of result.slice(0,150)){
    const card=node('article',undefined,list);card.className='card fv602-entry';
-   const p=progress(r);node('strong',r.title,card);node('p',CATEGORIES[r.category]+' · '+STATES[r.status]+(r.due_date?' · Due '+r.due_date:'')+(overdue(r,t)?' · OVERDUE':'')+(r.assigned_to?' · '+r.assigned_to:''),card).className='muted';
+   const p=progress(r);node('strong',r.title,card);node('p',CATEGORIES[r.category]+' · '+STATES[r.status]+(r.due_date?' · Due '+r.due_date:'')+(r.status==='completed'?(r.completed_on?' · Completed '+r.completed_on:' · Completion date unknown'):'')+(overdue(r,t)?' · OVERDUE':'')+(r.assigned_to?' · '+r.assigned_to:''),card).className='muted';
    node('p',p.stepsDone+'/'+p.stepsTotal+' steps done · '+p.materialsDone+'/'+p.materialsTotal+' materials ready'+(r.budget_estimate!==null?' · Estimate '+dollars(r.budget_estimate):''),card);
    if(p.percent!==null){const bar=node('progress',undefined,card);bar.max=100;bar.value=p.percent;bar.setAttribute('aria-label','Project steps completed '+p.percent+'%');bar.style.cssText='width:100%;height:10px';}
    const details=node('details',undefined,card);details.open=expanded.has(r.id);node('summary','View checklists & notes',details);details.addEventListener('toggle',()=>{if(details.open)expanded.add(r.id);else expanded.delete(r.id);});
@@ -117,7 +121,7 @@ function boot(){
   await auth(s,t);let out=[],ids=new Set();
   for(let start=0;start<10000;start+=500){
    if(!current(s,t))return null;
-   const {data,error}=await s.api.from(TABLE).select('id,farm_id,created_by,title,category,status,due_date,assigned_to,budget_estimate,notes,steps,materials,archived_at,version,created_at,updated_at').eq('farm_id',s.farm).order('id').range(start,start+499);
+   const {data,error}=await s.api.from(TABLE).select('id,farm_id,created_by,title,category,status,due_date,completed_on,assigned_to,budget_estimate,notes,steps,materials,archived_at,version,created_at,updated_at').eq('farm_id',s.farm).order('id').range(start,start+499);
    if(!current(s,t))return null;if(error||!Array.isArray(data))throw Error('Project load not confirmed.');
    for(const r of data){if(r.farm_id!==s.farm||!r.id||ids.has(r.id)||!Number.isInteger(r.version)||!own(CATEGORIES,r.category)||!own(STATES,r.status))throw Error('Project scope or record invalid.');ids.add(r.id);out.push({...r,steps:safeChecklist(r.steps),materials:safeChecklist(r.materials)});}
    if(data.length<500)return out;
@@ -140,7 +144,7 @@ function boot(){
   finally{if(current(s,t)){busy=false;render();}}
  }
  form.addEventListener('submit',e=>{
-  e.preventDefault();if(!loaded||busy||!session()?.manager)return;const old=editing;let v;try{v=validate({title:title.value,category:category.value,status:state.value,due_date:due.value,assigned_to:assign.value,budget_estimate:budget.value,steps:steps.value,materials:materials.value,notes:notes.value},old);}catch(e){formStatus.textContent=e.message;return;}
+  e.preventDefault();if(!loaded||busy||!session()?.manager)return;const old=editing;let v;try{v=validate({title:title.value,category:category.value,status:state.value,due_date:due.value,completed_on:state.value==='completed'?(completed.value||(old?.status==='completed'?'':todayCT())):null,assigned_to:assign.value,budget_estimate:budget.value,steps:steps.value,materials:materials.value,notes:notes.value},old);}catch(e){formStatus.textContent=e.message;return;}
   const signature=JSON.stringify(v);if(!old&&(!pending||pending.signature!==signature))pending={id:root.crypto.randomUUID(),signature};const id=old?.id||pending.id;
   return mutation(async(s,t)=>{
    if(old)return update(s,t,old,v);await auth(s,t);if(!current(s,t))return;
@@ -150,7 +154,7 @@ function boot(){
   },old?'Project updated.':'Project saved.',()=>{closeForm();filter.value='active';categoryFilter.value='all';search.value='';});
  });
  function check(r,k,i){if(r.archived_at)return render();let patch;try{patch=toggleItem(r,k,i);}catch(e){status.textContent=e.message;return;}return mutation((s,t)=>update(s,t,r,patch),'Checklist saved.');}
- function changeStatus(r,status){if(r.archived_at)return;return mutation((s,t)=>update(s,t,r,{status}),status==='completed'?'Project marked completed.':'Project reopened.');}
+ function changeStatus(r,status){if(r.archived_at)return;return mutation((s,t)=>update(s,t,r,{status,completed_on:status==='completed'?todayCT():null}),status==='completed'?'Project marked completed.':'Project reopened.');}
  function archive(r,hide){if(hide&&!root.confirm('Archive this project and keep its checklist history?'))return;return mutation((s,t)=>update(s,t,r,{archived_at:hide?new Date().toISOString():null}),hide?'Project archived.':'Project restored.',()=>{if(editing?.id===r.id)closeForm();});}
  async function exportRows(){const s=session();if(!s||s.key!==key||busy||!loaded)return;const t=++token;busy=true;controls();status.textContent='Preparing project export…';
   try{const records=await read(s,t);if(!current(s,t)||!records)return;rows=records;const url=root.URL.createObjectURL(new Blob([JSON.stringify({format:'flockvault-farm-projects-v1',exported_at:new Date().toISOString(),records},null,2)],{type:'application/json'})),a=doc.createElement('a');a.href=url;a.download='FlockVault-Farm-Projects-'+todayCT()+'.json';a.click();root.setTimeout(()=>root.URL.revokeObjectURL(url),1000);status.textContent='Project export downloaded separately from the farm backup.';}
