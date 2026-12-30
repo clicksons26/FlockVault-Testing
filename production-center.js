@@ -126,5 +126,5 @@ function init(getBridge){
  }
  $('fv546Refresh').onclick=()=>void refresh();$('fv546Month').onchange=render;$('fv546Alloc').oninput=showAllocation;$('fv546CSV').onclick=exportCsv;root.fv546ProductionRefresh=refresh;sync();return {sync,refresh};
 }
-if(typeof module!=='undefined')module.exports={calculate,calculateRange,allocation,day,month,good,saleCents,init};else {root.fvInitProduction=init;root.fv607ProductionRange=calculateRange;}
+if(typeof module!=='undefined')module.exports={calculate,calculateRange,allocation,day,month,good,saleCents,init};else {root.fvInitProduction=init;root.fv607ProductionRange=calculateRange;root.fv608ProductionMonth=calculate;}
 })(typeof window==='undefined'?globalThis:window);
