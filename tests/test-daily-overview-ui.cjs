@@ -1,0 +1,25 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),farm=require('../smart-farm-assistant.js'),person=require('../personal-planner.js'),house=require('../household-planner.js');
+class El{constructor(tag){this.tag=tag;this.children=[];this._text='';this.listeners={};this.dataset={};this.hidden=false;this.disabled=false;this.classList={contains:()=>false};}set textContent(t){this._text=String(t);this.children=[]}get textContent(){return this._text+this.children.map(x=>x.textContent).join(' ')}append(...xs){this.children.push(...xs)}replaceChildren(){this.children=[];this._text=''}addEventListener(k,f){this.listeners[k]=f}setAttribute(k,v){this[k]=v}getClientRects(){return shown&&!this.hidden?[1]:[]}}
+const panel=new El('section'),viewer=new El('section'),today='2026-12-30';let shown=false,uid='owner',fid='farm',tick,delay=null,fail='',reads=[],jumps=[];
+class TestDate extends Date{constructor(...a){super(...(a.length?a:['2026-12-30T14:00:00Z']))}}
+const rows={
+ farm_records:[{id:'c',farm_id:'farm',record_type:'hatch',payload:{fv_chore_definition:true,title:'Farm A chore',frequency:'daily',start_date:today}},{id:'d',farm_id:'otherfarm',record_type:'hatch',payload:{fv_chore_definition:true,title:'Farm B chore',frequency:'daily',start_date:today}}],
+ fv_farm_projects:[{id:'p',farm_id:'farm',title:'Farm A project',status:'planned',due_date:today},{id:'q',farm_id:'otherfarm',title:'Farm B project',status:'planned',due_date:today}],
+ fv_personal_planner:[{id:'a',user_id:'owner',kind:'appointment',title:'Private owner appointment',start_date:today,repeat_rule:'once',completed_dates:[]},{id:'b',user_id:'other',kind:'appointment',title:'Private other appointment',start_date:today,repeat_rule:'once',completed_dates:[]}],
+ fv_household_planner:[{id:'e',user_id:'owner',kind:'bill',title:'Private owner bill',start_date:today,repeat_rule:'once',amount_cents:100,paid_dates:[]},{id:'f',user_id:'other',kind:'bill',title:'Private other bill',start_date:today,repeat_rule:'once',amount_cents:200,paid_dates:[]}]
+};
+const api={auth:{getUser:async()=>({data:{user:{id:uid}}})},from(table){assert(rows[table]);let key,value,types;const q={select(){return q},eq(k,v){key=k;value=v;return q},in(k,v){types=v;return q},order(){return q},async range(){assert.equal(key,table.startsWith('fv_personal')||table.startsWith('fv_household')?'user_id':'farm_id');assert.equal(value,key==='user_id'?uid:fid);reads.push(table);let data=rows[table].filter(r=>r[key]===value&&(!types||types.includes(r.record_type)));if(delay&&table==='fv_personal_planner'){const d=delay;delay=null;await d;}return fail===table?{error:'unavailable'}:{data}}};return q;}};
+const doc={readyState:'complete',getElementById:id=>id==='fvDailyOverviewPanel'?panel:id==='viewer'?viewer:new El('div'),createElement:tag=>new El(tag)};
+const window={document:doc,__fvBreedingResultsBridge:()=>uid?{api,ctx:{farm_id:fid},me:{id:uid},manager:true}:null,fv54CalendarSource:farm,fv604PersonalModel:person,fv604HouseholdModel:house,setInterval:f=>tick=f,fv46Navigate:id=>jumps.push(id)};
+vm.runInNewContext(fs.readFileSync(require('node:path').join(__dirname,'../daily-overview.js'),'utf8'),{window,Date:TestDate,Intl,console});
+const wait=()=>new Promise(r=>setImmediate(r)),all=e=>[e,...e.children.flatMap(all)],button=label=>all(panel).find(x=>x.tag==='button'&&x._text===label);
+const click=async label=>{const x=button(label);assert(x&&!x.disabled,label);await x.listeners.click();await wait();await wait();};
+(async()=>{
+ assert.equal(reads.length,0);shown=true;tick();await wait();await wait();assert(panel.textContent.includes('Farm A chore')&&panel.textContent.includes('Private owner bill')&&panel.textContent.includes('Private owner appointment'));assert(!panel.textContent.includes('Private other'));
+ await click('Hide private details');assert(!panel.textContent.includes('Private owner bill'));assert(panel.textContent.includes('Farm A project'));await click('Show private details');assert(panel.textContent.includes('Private owner bill'));
+ await click('Open household planner');assert.equal(jumps[0],'fvHouseholdPlannerPanel');
+ fail='fv_farm_projects';await click('Refresh overview');assert(panel.textContent.includes('Some sections could not load'));assert(!panel.textContent.includes('No active project deadlines'));assert(panel.textContent.includes('Farm A chore'));fail='';
+ let resolve;delay=new Promise(r=>resolve=r);const pending=button('Refresh overview').listeners.click();await wait();uid='other';fid='otherfarm';tick();await wait();await wait();assert(panel.textContent.includes('Farm B chore')&&panel.textContent.includes('Private other bill'));assert(!panel.textContent.includes('Private owner'));resolve();await pending;await wait();assert(!panel.textContent.includes('Private owner appointment'));
+ uid='';tick();assert(panel.hidden&&!panel.textContent.includes('Private other bill')&&!panel.textContent.includes('Farm B chore'));
+ console.log('PASS: read only, private hide/show, navigation, partial errors, stale account and farm isolation, signout clears.');
+})().catch(e=>{console.error(e);process.exitCode=1});

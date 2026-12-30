@@ -366,7 +366,7 @@ async function completeChore(get,current,id,date,uuidFor,today=localDay(),legacy
 if(typeof module==='object'&&module.exports)module.exports={calculate,breedingAlerts,shift,localDay,viewAlerts,prefs,reminderPayload,dueOn,taskDueOn,saveReminder,completeChore,checklistData,assignRoutine,assignChoreAlertTime,planChoreAlerts,timedChoreRows,notificationCapability,requestDevicePermission,showTestNotification,prepareBackgroundPush,queueBackgroundPush,enrollBackgroundDevice,betaPushScope,good,taskInfo};
 if(!root.document)return;
 // Calendar uses the same reminder rules as the Assistant; no independent ledger.
-root.fv54CalendarSource=Object.freeze({calculate,prefs,good,taskInfo,reminderPayload,saveReminder,completeChore,dueOn,taskDueOn});
+root.fv54CalendarSource=Object.freeze({calculate,prefs,good,taskInfo,reminderPayload,saveReminder,completeChore,dueOn,taskDueOn,checklistData});
 root.fvCancelScheduledPilotBeforeSignOut=async(api)=>{
  try{if(!betaPushScope(root)||!api)return;const {data,error}=await api.auth.getUser();if(error||!data?.user?.id)return;
  await Promise.race([api.functions.invoke('fv-scheduled-pilot',{body:{action:'cancel-session',accountId:data.user.id}}),new Promise(resolve=>root.setTimeout(resolve,3000))]);

@@ -45,6 +45,7 @@ function plannedTotal(rows,today){let cents=0,unknown=0,count=0;for(const r of r
 function recordValid(r){return r&&['bill','shopping'].includes(r.kind)&&typeof r.title==='string'&&typeof r.notes==='string'&&typeof r.quantity==='string'&&typeof r.purchased==='boolean'&&Array.isArray(r.paid_dates)&&r.paid_dates.every(d=>onDate(r,d))&&new Set(r.paid_dates).size===r.paid_dates.length&&(r.kind==='shopping'?!r.start_date&&!r.end_date&&r.repeat_rule==='once'&&r.amount_cents===null&&!r.paid_dates.length:validDate(r.start_date)&&Object.hasOwn(RULES,r.repeat_rule)&&(r.amount_cents===null||Number.isInteger(r.amount_cents)&&r.amount_cents>=0&&r.amount_cents<=1000000000));}
 if(typeof module!=='undefined'&&module.exports)module.exports={validDate,todayCT,onDate,amountCents,validate,togglePaid,occurrences,items,plannedTotal,recordValid};
 const doc=root.document;if(!doc)return;
+root.fv604HouseholdModel=Object.freeze({occurrences});
 function boot(){
  const panel=doc.getElementById('fvHouseholdPlannerPanel');if(!panel||panel.dataset?.householdReady)return;panel.setAttribute('data-household-ready','true');
  const node=(tag,text,parent=panel)=>{const e=doc.createElement(tag);if(text!==undefined)e.textContent=text;parent.append(e);return e;};
