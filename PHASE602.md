@@ -1,0 +1,5 @@
+# Phase 60.2 — Farm Projects (BETA)
+
+Farm & Family → Farm projects. Shared plans for the selected farm. Authorized members have read-only access; owners/managers create, edit, check off, complete, reopen, archive and restore projects. Categories, target dates, assigned-to text, separate estimated budget, steps and materials (one line per item). Checklists preserve matching completed lines during edit. Overdue and status filters, search, progress and separate JSON export. No automatic inventory purchases/deductions, actual expense writes, bookings or notifications. Status is manually set; step progress does not auto-complete projects. Projects are excluded from Complete Farm Backup and exported independently in Phase 60.2 (export only).
+
+New fv_farm_projects table with existing farm membership/manager RLS helpers; column-specific update grants prevent ownership/farm transfer. No new privileged functions or changes to other tables. Optimistic version updates and session/farm/role guards. Verify SQL test in rollback transaction; no retained test records. LIVE changes require approval/backup after BETA user verification.

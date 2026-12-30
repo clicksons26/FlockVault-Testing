@@ -1,0 +1,15 @@
+const assert=require('node:assert/strict');
+const {validDate,todayCT,checklist,validate,progress,toggleItem,overdue,filterProjects}=require('../farm-projects.js');
+const input={title:' Pen build ',category:'pens',status:'planned',due_date:'2027-01-05',assigned_to:'Randall',budget_estimate:'125.50',notes:'Planning only',steps:'Set posts\nHang gate',materials:'4 posts\nGate latch'};
+const v=validate(input);assert.equal(v.title,'Pen build');assert.equal(v.budget_estimate,125.5);assert.equal(v.steps.length,2);assert.equal(v.materials.length,2);
+assert.deepEqual(progress(v),{stepsDone:0,stepsTotal:2,materialsDone:0,materialsTotal:2,percent:0});
+const first={...v,...toggleItem(v,'steps',0)};assert.equal(progress(first).percent,50);assert.equal(progress(first).materialsDone,0);assert(!v.steps[0].done);
+assert.deepEqual(checklist('Hang gate\nSet posts\nPaint',first.steps),[{label:'Hang gate',done:false},{label:'Set posts',done:true},{label:'Paint',done:false}]);
+assert.throws(()=>checklist('Fence\nfence'),/unique/);
+assert.throws(()=>validate({...input,budget_estimate:'-1'}));assert.throws(()=>validate({...input,due_date:'2027-02-29'}));assert(validDate('2028-02-29'));
+assert.equal(todayCT(new Date('2027-01-01T03:00:00Z')),'2026-12-31');
+assert(overdue(v,'2027-01-06'));assert(!overdue({...v,status:'completed'},'2027-01-06'));assert(!overdue({...v,archived_at:'2027-01-06'},'2027-01-07'));
+assert.throws(()=>toggleItem({...v,archived_at:'x'},'steps',0));
+assert.equal(filterProjects([v,{...v,archived_at:'x'}],{view:'active',query:'gate latch',category:'all',today:'2027-01-05'}).length,1);
+assert.equal(filterProjects([v,{...v,archived_at:'x'}],{view:'archive',today:'2027-01-05'}).length,1);
+console.log('PASS: project validation, deadline/overdue, checklist independence and preservation, archived safety, search, planning estimate.');
