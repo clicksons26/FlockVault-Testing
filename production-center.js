@@ -17,12 +17,13 @@ const names={bird:'Birds',single:'Birds',group:'Birds',eggs:'Eggs',other:'Other 
 const compare=(a,b)=>String(a.created_at||'').localeCompare(String(b.created_at||''))||String(a.id).localeCompare(String(b.id));
 function plus(a,b){const n=a+b;if(!Number.isFinite(n)||Math.abs(n)>Number.MAX_SAFE_INTEGER)throw Error('Recorded totals exceed safe numerical limits.');return n;}
 function shift(m,i){const y=Number(m.slice(0,4)),n=Number(m.slice(5,7)),d=new Date(Date.UTC(y,n-1+i,1));return d.toISOString().slice(0,7)}
-function calculate(records,selected,asOf=today()){
+function calculate(records,selected,asOf=today(),period=null){
  if(!month(selected)||!day(asOf))throw Error('Choose a valid reporting month.');
- const months=Array.from({length:6},(_,i)=>shift(selected,i-5)),buckets=new Map(months.map(k=>[k,{month:k,sales:0,tradeIn:0,expense:0,reviewSpend:0,personalSpend:0,reviewReceipts:0,personalReceipts:0,salesCount:0,tradeCount:0,expenseCount:0,products:new Map(),categories:new Map(),eggLogs:0,eggs:0,incResults:0,incSet:0,incHatched:0,broodyResults:0,broodySet:0,broodyHatched:0,unfinalizedTransfers:0,unfinalizedGroups:0,feedPurchaseCents:0,feedPurchases:0,feedLb:0,pricedLb:0,feedCost:0,feedUsage:0,unpriced:0,unpricedLb:0,invalid:0,unknownExpense:0,ambiguousEgg:0,duplicateEgg:0,missingReceipt:0}]));
+ if(period&&(!day(period.start)||!day(period.end)||period.start>period.end||period.end>asOf||period.end.slice(0,7)!==selected))throw Error('Choose a valid reporting period.');
+ const months=period?[selected]:Array.from({length:6},(_,i)=>shift(selected,i-5)),buckets=new Map(months.map(k=>[k,{month:k,sales:0,tradeIn:0,expense:0,reviewSpend:0,personalSpend:0,reviewReceipts:0,personalReceipts:0,salesCount:0,tradeCount:0,expenseCount:0,products:new Map(),categories:new Map(),eggLogs:0,eggs:0,incResults:0,incSet:0,incHatched:0,broodyResults:0,broodySet:0,broodyHatched:0,unfinalizedTransfers:0,unfinalizedGroups:0,feedPurchaseCents:0,feedPurchases:0,feedLb:0,pricedLb:0,feedCost:0,feedUsage:0,feedWeightLogs:0,unpriced:0,unpricedLb:0,invalid:0,unknownExpense:0,ambiguousEgg:0,duplicateEgg:0,missingReceipt:0}]));
  let invalidDates=0,excluded=0,duplicateRecords=0;const seen=new Set(),all=[];
  for(const r of records||[]){if(!r?.id||!r.payload||typeof r.payload!=='object')continue;const id=String(r.id);if(seen.has(id)){duplicateRecords++;continue;}seen.add(id);if(!good(r.payload)){excluded++;continue;}all.push(r);}
- const bucket=(v,report=true)=>{const d=day(v);if(!d||d>asOf){if(report)invalidDates++;return null;}return buckets.get(d.slice(0,7))||null;};
+ const bucket=(v,report=true)=>{const d=day(v);if(!d||d>asOf){if(report)invalidDates++;return null;}return period?(d>=period.start&&d<=period.end?buckets.get(selected):null):buckets.get(d.slice(0,7))||null;};
  const expenseById=new Map(all.filter(r=>r.record_type==='expense').map(r=>[String(r.id),r.payload]));
  const hatch=all.filter(r=>r.record_type==='hatch').sort(compare),eggQueue=new Set(),outcomes=new Map(),corrections=new Map(),batches=new Map(),purchases=new Map(),allocated=new Map();
  for(const r of hatch){const p=r.payload;if(isTrue(p.incubation_batch))batches.set(String(r.id),p);if(isTrue(p.incubation_hatch_result)&&p.batch_id)outcomes.set(String(p.batch_id),r);if(isTrue(p.incubation_management_event)&&p.action==='batch_correction'&&p.batch_id&&p.changes&&typeof p.changes==='object')corrections.set(String(p.batch_id),p.changes);
@@ -70,7 +71,7 @@ function calculate(records,selected,asOf=today()){
   }
   if(isTrue(p.fv_feed_usage)){
    const b=bucket(p.date);if(!b)continue;b.feedUsage++;const lb=num(p.pounds),key=String(p.purchase_id||''),buy=purchases.get(key),w=num(buy?.weight_lb),bags=whole(buy?.bags),price=moneyCents(buy?.cost_cents),total=w!==null&&bags!==null?w*bags:0;
-   if(lb!==null&&lb>0)b.feedLb=plus(b.feedLb,lb);
+   if(lb!==null&&lb>0){b.feedLb=plus(b.feedLb,lb);b.feedWeightLogs++;}
    if(lb===null||lb<=0||!buy||!day(buy.date)||buy.date>p.date||!total||price===null||(allocated.get(key)||0)>total+0.000001){b.unpriced++;if(lb!==null&&lb>0)b.unpricedLb=plus(b.unpricedLb,lb);continue;}
    b.pricedLb=plus(b.pricedLb,lb);b.feedCost=plus(b.feedCost,lb*price/total);
   }
@@ -81,6 +82,7 @@ function calculate(records,selected,asOf=today()){
  const out=[...buckets.values()].map(b=>({...b,products:[...b.products.values()].sort((a,z)=>z.cents-a.cents||a.description.localeCompare(z.description)),categories:[...b.categories].sort((a,z)=>z[1]-a[1]),income:plus(b.sales,b.tradeIn),net:plus(plus(b.sales,b.tradeIn),-b.expense),hatched:plus(b.incHatched,b.broodyHatched),set:plus(b.incSet,b.broodySet),hatchResults:b.incResults+b.broodyResults}));
  const chosen=out.at(-1);return {selected,months:out,chosen,invalidDates,excluded,duplicateRecords};
 }
+function calculateRange(records,start,end,asOf){if(!day(start)||!day(end)||!day(asOf))throw Error('Invalid period.');return calculate(records,end.slice(0,7),asOf,{start,end});}
 function allocation(b,v){
  if(v===''||v==null||typeof v==='string'&&!/^\d{1,3}(?:\.\d{1,2})?$/.test(v))return null;const percent=Number(v);
  if(!Number.isFinite(percent)||percent<0||percent>100||!b.feedUsage||b.unpriced>0||b.pricedLb<=0)return null;
@@ -124,5 +126,5 @@ function init(getBridge){
  }
  $('fv546Refresh').onclick=()=>void refresh();$('fv546Month').onchange=render;$('fv546Alloc').oninput=showAllocation;$('fv546CSV').onclick=exportCsv;root.fv546ProductionRefresh=refresh;sync();return {sync,refresh};
 }
-if(typeof module!=='undefined')module.exports={calculate,allocation,day,month,good,saleCents,init};else root.fvInitProduction=init;
+if(typeof module!=='undefined')module.exports={calculate,calculateRange,allocation,day,month,good,saleCents,init};else {root.fvInitProduction=init;root.fv607ProductionRange=calculateRange;}
 })(typeof window==='undefined'?globalThis:window);
