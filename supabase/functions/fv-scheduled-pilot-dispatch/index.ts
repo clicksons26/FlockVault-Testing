@@ -2,7 +2,7 @@
 // No dispatch request can specify a destination or message; service-only atomic claim retrieves enrollment.
 import {createClient} from "npm:@supabase/supabase-js@2.49.4";
 import webpush from "npm:web-push@3.6.7";
-import {choreTestCandidate,readChoreTestRows,fingerprint} from "./chore.mjs";
+import {choreTestCandidate,fingerprint} from "./chore.mjs";
 import {subscriptionOf,isWnsHost} from "./subscription.ts";
 const project="tyvyujedkecxdqdbuoii",url=Deno.env.get("SUPABASE_URL")||"";
 if(url!=="https://"+project+".supabase.co")throw Error("BETA only.");
@@ -33,7 +33,9 @@ Deno.serve(async(req)=>{
     if(sub&&uuid(chore.id)&&typeof chore.date==="string"&&await fingerprint(d.endpoint,d.p256dh,d.auth_key)===chore.fingerprint){
      const pref=await admin.from("fv_notification_preferences").select("settings").eq("user_id",d.user_id).maybeSingle();
      if(pref.error)throw Error("Preferences unavailable");
-     const rows=await readChoreTestRows(admin,d.farm_id,chore.id,chore.date);
+     const snap=await admin.rpc("fv592_read_chore_for_dispatch",{p_id:body.id});
+     if(snap.error)throw Error("Chore recheck unavailable");
+     const rows=Array.isArray(snap.data)?snap.data:[];
      valid=!!choreTestCandidate(rows,pref.data?.settings,chore.id,chore.date,new Date(job.data.due_at).toISOString(),Date.now(),true);
     }
    }
