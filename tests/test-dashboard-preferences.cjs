@@ -1,0 +1,7 @@
+const assert=require('node:assert/strict'),m=require('../dashboard-preferences.js');
+const d=m.defaults();assert.equal(d.theme,'forest');assert.deepEqual(m.move(d,'farm_order','projects',-1).farm_order,['chores','projects','hatches']);assert.deepEqual(d.farm_order,['chores','hatches','projects']);
+assert.deepEqual(m.move(d,'private_order','appointments',-1).private_order,d.private_order);
+assert.deepEqual(m.toggle(d,'bills',false).hidden_cards,['bills']);assert.deepEqual(m.toggle(m.toggle(d,'bills',false),'bills',true).hidden_cards,[]);
+assert.throws(()=>m.move(d,'wrong','chores',1));assert.throws(()=>m.validate({...d,farm_order:['chores','chores','hatches']}));assert.throws(()=>m.validate({...d,private_order:['appointments','tasks','chores']}));assert.throws(()=>m.validate({...d,accent:'#f00;bad'}));assert.throws(()=>m.validate({...d,theme:'url()'}));assert.throws(()=>m.validate({...d,hidden_cards:['other']}));
+for(const theme of ['forest','copper','slate','blue','lavender','rose','custom'])for(const accent of ['#ffffff','#ffff00','#000000','#ff0000','#00ff00','#123456']){const p=m.palette({...d,theme,accent});assert(m.whiteContrast(p.accent)>=4.8);assert(m.whiteContrast(p.nav)>=4.8);assert(Object.values(p).every(s=>/^#[0-9a-f]{6}$/.test(s)));}
+console.log('PASS: layouts, validation, card visibility and group isolation, palette contrast for custom and presets, defaults immutable.');

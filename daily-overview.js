@@ -69,18 +69,18 @@ function boot(){
  const btn=(value,parent,fn)=>{const e=node('button',value,parent);e.type='button';e.addEventListener('click',fn);return e;};
  const money=c=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(c/100);
  const dateText=d=>new Intl.DateTimeFormat('en-US',{timeZone:'UTC',weekday:'short',month:'short',day:'numeric'}).format(new Date(d+'T00:00:00Z'));
- node('h2','🌿 Daily Overview · Phase 60.4');
+ node('h2','🌿 Daily Overview · Phase 60.5');
  const dateLine=node('p','');dateLine.className='muted';
  const actions=node('div');actions.className='fv604-actions';const reload=btn('Refresh overview',actions,()=>refresh()),privacy=btn('Hide private details',actions,()=>{showPrivate=!showPrivate;render();});
  const status=node('p','Sign in to load your daily overview.');status.setAttribute('role','status');
  const farmTitle=node('h3','Farm');const farm=node('div');farm.className='fv604-grid';
  const personalTitle=node('h3','Private to your account');const personal=node('div');personal.className='fv604-grid';
- let identity='',client=null,gen=0,busy=false,visible=false,showPrivate=true,today=centralDay(),data=null;
+ let identity='',client=null,gen=0,busy=false,visible=false,showPrivate=true,today=centralDay(),data=null,appearance=null;
  function session(){const b=root.__fvBreedingResultsBridge?.();if(!b?.api||!b?.ctx?.farm_id||!b?.me?.id||doc.getElementById('viewer')?.classList.contains('hidden'))return null;const uid=String(b.me.id),fid=String(b.ctx.farm_id);return {api:b.api,uid,fid,key:uid+'|'+fid+'|'+(b.manager===true?'manager':'member')};}
  function current(s,t){const now=session();return !!now&&now.key===identity&&s.key===identity&&s.api===client&&now.api===client&&t===gen;}
  function clear(){data=null;farm.replaceChildren();personal.replaceChildren();personal.hidden=true;personalTitle.hidden=true;farmTitle.hidden=true;}
  function controls(){reload.disabled=!identity||busy;privacy.disabled=!identity||busy||!data;}
- function sync(){const s=session(),d=centralDay();if((s?.key||'')!==identity||s?.api!==client){gen++;identity=s?.key||'';client=s?.api||null;busy=false;visible=false;showPrivate=true;clear();status.textContent=s?'Open Daily overview to see saved records.':'Sign in to load your daily overview.';}panel.hidden=!s;const shown=!!s&&panel.getClientRects().length>0;const changed=d!==today;today=d;if(shown&&(!visible||changed)&&!busy)void refresh();visible=shown;controls();}
+ function sync(){const s=session(),d=centralDay();if((s?.key||'')!==identity||s?.api!==client){gen++;identity=s?.key||'';client=s?.api||null;busy=false;visible=false;showPrivate=true;clear();status.textContent=s?'Open Daily overview to see saved records.':'Sign in to load your daily overview.';}panel.hidden=!s;const shown=!!s&&panel.getClientRects().length>0;const changed=d!==today;today=d;appearance?.sync(s,shown);if(shown&&(!visible||changed)&&!busy)void refresh();visible=shown;controls();}
  function navigate(id){const s=session();if(!s||s.key!==identity||s.api!==client)return;if(typeof root.fv46Navigate==='function'&&doc.getElementById(id))root.fv46Navigate(id);else status.textContent='Open the original section from the farm menu.';}
  function card(parent,title,info,entries,linkLabel,linkId,empty,error=false){
   const p=node('article',undefined,parent);p.className='card fv604-card';node('h3',title,p);if(info)node('p',info,p).className='muted';
@@ -97,14 +97,18 @@ function boot(){
   privacy.textContent=showPrivate?'Hide private details':'Show private details';privacy.setAttribute('aria-pressed',String(!showPrivate));
   if(!data){controls();return;}
   const f=data.farm,p=data.projects,a=data.personal,h=data.household;
-  card(farm,'Today’s farm chores',f?f.chores.completed+' of '+f.chores.total+' complete':'',f?.chores.entries||[],'Open daily chores','fvChoresPanel','No unfinished chores scheduled today.',!f);
-  card(farm,'Hatches & lockdowns',f?f.hatches.length+' due or overdue':'',f?.hatches||[],'Open incubators','fv461Panel','No saved hatch or lockdown dates in this window.',!f);
-  card(farm,'Project deadlines',p?p.length+' due or overdue':'',p||[],'Open farm projects','fvFarmProjectsPanel','No active project deadlines in this window.',!p);
-  if(showPrivate){
-   card(personal,'Appointments',a?a.appointments.length+' upcoming':'',a?.appointments||[],'Open personal planner','fvPersonalPlannerPanel','No appointments in this window.',!a);
-   card(personal,'Personal tasks',a?a.tasks.length+' open · recurring overdue: last 30 days':'',a?.tasks||[],'Open personal planner','fvPersonalPlannerPanel','No unfinished personal tasks in this window.',!a);
-   card(personal,'Household bills',h?h.bills.length+' unpaid · '+money(h.cents)+' known planned total'+(h.unknown?' · '+h.unknown+' amount(s) unknown':'')+' · recurring overdue: last 90 days':'',h?.bills||[],'Open household planner','fvHouseholdPlannerPanel','No unpaid bills in this window.',!h);
-  }
+  const layout=appearance?.layout()||{farm_order:['chores','hatches','projects'],private_order:['appointments','tasks','bills'],hidden_cards:[]};
+  const cards={
+   chores:()=>card(farm,'Today’s farm chores',f?f.chores.completed+' of '+f.chores.total+' complete':'',f?.chores.entries||[],'Open daily chores','fvChoresPanel','No unfinished chores scheduled today.',!f),
+   hatches:()=>card(farm,'Hatches & lockdowns',f?f.hatches.length+' due or overdue':'',f?.hatches||[],'Open incubators','fv461Panel','No saved hatch or lockdown dates in this window.',!f),
+   projects:()=>card(farm,'Project deadlines',p?p.length+' due or overdue':'',p||[],'Open farm projects','fvFarmProjectsPanel','No active project deadlines in this window.',!p),
+   appointments:()=>card(personal,'Appointments',a?a.appointments.length+' upcoming':'',a?.appointments||[],'Open personal planner','fvPersonalPlannerPanel','No appointments in this window.',!a),
+   tasks:()=>card(personal,'Personal tasks',a?a.tasks.length+' open · recurring overdue: last 30 days':'',a?.tasks||[],'Open personal planner','fvPersonalPlannerPanel','No unfinished personal tasks in this window.',!a),
+   bills:()=>card(personal,'Household bills',h?h.bills.length+' unpaid · '+money(h.cents)+' known planned total'+(h.unknown?' · '+h.unknown+' amount(s) unknown':'')+' · recurring overdue: last 90 days':'',h?.bills||[],'Open household planner','fvHouseholdPlannerPanel','No unpaid bills in this window.',!h)
+  };
+  const shownFarm=layout.farm_order.filter(id=>!layout.hidden_cards.includes(id));for(const id of shownFarm)cards[id]?.();
+  if(!shownFarm.length)node('p','Farm cards hidden. Use Customize dashboard to show them.',farm);
+  if(showPrivate){const shownPrivate=layout.private_order.filter(id=>!layout.hidden_cards.includes(id));for(const id of shownPrivate)cards[id]?.();if(!shownPrivate.length)node('p','Private cards hidden. Use Customize dashboard to show them.',personal);}
   controls();
  }
  async function refresh(){
@@ -123,6 +127,7 @@ function boot(){
   }catch{if(current(s,t))status.textContent='Unable to verify your account or load the overview. Refresh or sign in again.';}
   finally{if(current(s,t)){busy=false;render();}}
  }
+ if(root.fv605DashboardPreferences?.mount)appearance=root.fv605DashboardPreferences.mount(doc,panel,actions,session,render);
  root.setInterval(sync,300);sync();
 }
 if(doc.readyState==='loading')doc.addEventListener('DOMContentLoaded',boot,{once:true});else boot();
