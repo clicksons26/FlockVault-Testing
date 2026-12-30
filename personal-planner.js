@@ -60,6 +60,7 @@ function changedCompletion(r,date,today){
 }
 if(typeof module!=='undefined'&&module.exports)module.exports={validDate,clock,centralDay,onDate,validate,datesFor,listItems,changedCompletion};
 const doc=root.document;if(!doc)return;
+root.fv604PersonalModel=Object.freeze({onDate,datesFor});
 function boot(){
  const panel=doc.getElementById('fvPersonalPlannerPanel');if(!panel||panel.dataset?.plannerReady)return;
  panel.setAttribute('data-planner-ready','true');
