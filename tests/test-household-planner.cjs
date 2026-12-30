@@ -1,0 +1,15 @@
+const assert=require('node:assert/strict'),m=require('../household-planner.js');
+const v={kind:'bill',title:'Utility',notes:'',amount:'99.99',start_date:'2027-01-31',repeat_rule:'monthly',end_date:''};
+const bill={...m.validate(v),paid_dates:[],archived_at:null,purchased:false};
+assert.equal(bill.amount_cents,9999);
+assert(m.onDate(bill,'2027-02-28'));assert(m.onDate(bill,'2028-02-29'));assert(m.onDate(bill,'2027-03-31'));assert(!m.onDate(bill,'2027-03-28'));assert(!m.onDate(bill,'2027-01-30'));
+const paid={...bill,paid_dates:m.togglePaid(bill,'2027-02-28')};assert.deepEqual(paid.paid_dates,['2027-02-28']);assert.deepEqual(m.togglePaid(paid,'2027-02-28'),[]);assert.throws(()=>m.togglePaid(bill,'2027-02-27'));
+assert.throws(()=>m.validate({...v,start_date:'2027-01-30'},paid));assert.equal(m.validate({...v,amount:'125'},paid).amount_cents,12500);
+assert.equal(m.amountCents(''),null);assert.equal(m.amountCents('0'),0);assert.equal(m.amountCents('1.1'),110);assert.throws(()=>m.amountCents('-1'));assert.throws(()=>m.amountCents('1.001'));
+const one={...m.validate({...v,amount:'',repeat_rule:'once',start_date:'2025-01-01'}),paid_dates:[],archived_at:null,purchased:false};
+assert.deepEqual(m.occurrences(one,'2027-02-27','due'),['2025-01-01']);assert.deepEqual(m.occurrences(bill,'2027-02-27','date','2027-02-28'),['2027-02-28']);
+const shop={...m.validate({kind:'shopping',title:'Milk',quantity:'2 gallons'}),paid_dates:[],purchased:false,archived_at:null};
+assert(m.recordValid(shop));assert(m.recordValid(bill));assert.equal(m.items([shop,bill],{today:'2027-02-27',view:'shopping'}).length,1);assert.equal(m.items([{...shop,purchased:true}],{today:'2027-02-27',view:'shopping'}).length,0);
+const t=m.plannedTotal([bill,one,shop], '2027-02-27');assert.deepEqual(t,{cents:9999,unknown:0,count:1});assert.deepEqual(m.plannedTotal([paid], '2027-02-27'),{cents:0,unknown:0,count:0});
+assert.equal(m.todayCT(new Date('2027-01-01T03:00:00Z')),'2026-12-31');
+console.log('PASS: recurring due dates, shorter months, payment marker/history, planned amounts, overdue, shopping, timezone.');
