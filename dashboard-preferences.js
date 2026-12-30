@@ -6,14 +6,18 @@ const FARM=['chores','hatches','projects'],PRIVATE=['appointments','tasks','bill
 const LABELS={chores:'Today’s farm chores',hatches:'Hatches & lockdowns',projects:'Project deadlines',appointments:'Appointments',tasks:'Personal tasks',bills:'Household bills'};
 const THEMES={forest:{label:'Forest (original)',color:'#345d43'},copper:{label:'Copper barnwood',color:'#9b5438'},slate:{label:'Slate gray',color:'#475569'},blue:{label:'Blue sky',color:'#306a90'},lavender:{label:'Lavender',color:'#78589a'},rose:{label:'Dusty rose',color:'#986078'},custom:{label:'Custom color',color:'#345d43'}};
 const FAVORITES=Object.freeze({"eggs":["🥚","Egg collection","fv483EggPage",false],"incubators":["🐣","Incubators","fv461Panel",false],"chores":["📋","Daily chores","fvChoresPanel",false],"flock":["🐓","Flock & pens","viewer",false],"batches":["🐥","Manage batches","incManagePanel",false],"nursery":["🪺","Nursery","nurseryPanel",false],"calendar":["📅","Farm calendar","fv54CalendarPanel",false],"quicklog":["✍️","Quick log","fv551QuickPanel",true],"profiles":["🐔","Edit bird profiles","fvRenameBirdPanel",true],"register":["➕","Register bird","registrationPanel",true],"breeding":["🧬","Breeding planner","fv571Panel",true],"feed":["🌾","Feed inventory","fv547FeedPanel",true],"tasks":["✅","Farm tasks","fv550TaskPanel",true],"sales":["💵","Sales","salesPanel",true],"pets":["🐾","Farm & Family","fvFamilyCenterPanel",false],"projects":["🛠️","Farm projects","fvFarmProjectsPanel",false],"personal":["🗓️","Personal planner","fvPersonalPlannerPanel",false],"household":["🏠","Household planner","fvHouseholdPlannerPanel",false],"notifications":["🔔","Notifications","fv593NotificationPanel",false]}),FAVORITE_IDS=Object.keys(FAVORITES),DEFAULT_FAVORITES=["eggs","incubators","chores","flock"],MAX_FAVORITES=8;
-const defaults=()=>({theme:'forest',accent:'#345d43',density:'comfortable',farm_order:[...FARM],private_order:[...PRIVATE],hidden_cards:[],favorites:[...DEFAULT_FAVORITES]});
+const WEEKLY_SECTIONS=Object.freeze({eggs:'Egg collection',hatches:'Hatches & lockdowns',feed:'Feed usage',finance:'Farm sales & expenses',chores:'Chores'});
+const WEEKLY_IDS=Object.keys(WEEKLY_SECTIONS);
+const defaults=()=>({theme:'forest',accent:'#345d43',density:'comfortable',farm_order:[...FARM],private_order:[...PRIVATE],hidden_cards:[],favorites:[...DEFAULT_FAVORITES],weekly_sections:[...WEEKLY_IDS]});
 const hex=x=>typeof x==='string'&&/^#[0-9a-f]{6}$/i.test(x);
 const validOrder=(list,keys)=>Array.isArray(list)&&list.length===keys.length&&new Set(list).size===keys.length&&list.every(x=>keys.includes(x));
 function validate(p){
  if(!p||!Object.hasOwn(THEMES,p.theme)||!hex(p.accent)||!['comfortable','compact'].includes(p.density)||!validOrder(p.farm_order,FARM)||!validOrder(p.private_order,PRIVATE)||!Array.isArray(p.hidden_cards)||p.hidden_cards.length>6||p.hidden_cards.some(x=>!IDS.includes(x)))throw Error('Invalid appearance preferences.');
  const favorites=p.favorites===undefined?[...DEFAULT_FAVORITES]:p.favorites;
  if(!Array.isArray(favorites)||favorites.length>MAX_FAVORITES||new Set(favorites).size!==favorites.length||favorites.some(x=>!FAVORITE_IDS.includes(x)))throw Error('Invalid favorite shortcuts.');
- return {theme:p.theme,accent:p.accent.toLowerCase(),density:p.density,farm_order:[...p.farm_order],private_order:[...p.private_order],hidden_cards:[...new Set(p.hidden_cards)],favorites:[...favorites]};
+ const sections=p.weekly_sections===undefined?[...WEEKLY_IDS]:p.weekly_sections;
+ if(!Array.isArray(sections)||sections.length>WEEKLY_IDS.length||new Set(sections).size!==sections.length||sections.some(x=>!WEEKLY_IDS.includes(x)))throw Error('Invalid weekly sections.');
+ return {theme:p.theme,accent:p.accent.toLowerCase(),density:p.density,farm_order:[...p.farm_order],private_order:[...p.private_order],hidden_cards:[...new Set(p.hidden_cards)],favorites:[...favorites],weekly_sections:[...sections]};
 }
 function move(p,group,id,direction){const v=validate(p);if(!['farm_order','private_order'].includes(group)||![-1,1].includes(direction))throw Error('Invalid card move');const a=v[group],i=a.indexOf(id),j=i+direction;if(i>=0&&j>=0&&j<a.length)[a[i],a[j]]=[a[j],a[i]];return v;}
 function toggle(p,id,shown){const v=validate(p);if(!IDS.includes(id))throw Error('Invalid card');const h=new Set(v.hidden_cards);if(shown)h.delete(id);else h.add(id);v.hidden_cards=[...h];return v;}
@@ -101,6 +105,9 @@ function mount(doc,panel,actions,session,onChange,navigate){
  const addRow=node('div',undefined,favoriteHost);addRow.className='fv606-add';
  const favoriteSelect=field('Add a favorite','select',addRow);
  const favoriteAdd=button('Add favorite',addRow,()=>{const id=favoriteSelect.value;if(!draft||busy||!loaded||!allowed(id))return;draft=editFavorite(draft,id,'add');draw();preview();},true);
+ const weeklyHost=node('section',undefined,pane);weeklyHost.className='fv607-custom';node('h4','Weekly Farm Summary',weeklyHost);
+ const weeklyOptions=node('div',undefined,weeklyHost);weeklyOptions.className='fv605-grid';
+ const weeklyChecks=WEEKLY_IDS.map(id=>{const label=node('label',undefined,weeklyOptions),check=node('input',undefined,label);check.type='checkbox';check.style.width='auto';check.setAttribute('aria-label','Show weekly '+WEEKLY_SECTIONS[id]);node('span',' '+WEEKLY_SECTIONS[id],label);check.addEventListener('change',()=>{if(!draft||busy||!loaded)return;const set=new Set(draft.weekly_sections);if(check.checked)set.add(id);else set.delete(id);draft=validate({...draft,weekly_sections:WEEKLY_IDS.filter(x=>set.has(x))});preview();});return [id,check];});
  const action=node('div',undefined,pane);action.className='fv604-actions';const save=button('Save preferences',action,()=>savePrefs()),cancel=button('Cancel changes',action,()=>close(true),true),resetBtn=button('Reset defaults',action,()=>{draft=defaults();draw();preview();},true),retry=button('Reload preferences',action,()=>load(),true);
  const notice=node('p','',pane);notice.className='fv605-prefstatus';notice.setAttribute('role','status');
  let key='',api=null,epoch=0,busy=false,loaded=false,version=null,saved=defaults(),draft=null;
@@ -114,7 +121,7 @@ function mount(doc,panel,actions,session,onChange,navigate){
   if(!ids.length)node('p','No pinned shortcuts. Use Edit favorites to add one.',grid).className='muted';
  }}
  function preview(){applyTheme(doc,panel,effective());drawBars();onChange();}
- function controls(){const active=!!key&&loaded&&!busy&&!!draft;launch.disabled=!key||busy;save.disabled=!active;resetBtn.disabled=!active;cancel.disabled=busy;retry.disabled=!key||busy;for(const x of [theme,accent,density])x.disabled=!active;accent.parentElement.hidden=theme.value!=='custom';for(const x of [...farm.querySelectorAll('button,input'),...priv.querySelectorAll('button,input')])if(x.dataset.edge!=='true')x.disabled=!active;for(const x of favoriteSelected.querySelectorAll('button'))x.disabled=!active||x.dataset.edge==='true';favoriteSelect.disabled=!active||draft.favorites.length>=MAX_FAVORITES||favoriteSelect.options.length===0;favoriteAdd.disabled=favoriteSelect.disabled;for(const {edit} of bars)edit.disabled=!key||busy;}
+ function controls(){const active=!!key&&loaded&&!busy&&!!draft;launch.disabled=!key||busy;save.disabled=!active;resetBtn.disabled=!active;cancel.disabled=busy;retry.disabled=!key||busy;for(const x of [theme,accent,density])x.disabled=!active;accent.parentElement.hidden=theme.value!=='custom';for(const x of [...farm.querySelectorAll('button,input'),...priv.querySelectorAll('button,input')])if(x.dataset.edge!=='true')x.disabled=!active;for(const x of favoriteSelected.querySelectorAll('button'))x.disabled=!active||x.dataset.edge==='true';favoriteSelect.disabled=!active||draft.favorites.length>=MAX_FAVORITES||favoriteSelect.options.length===0;favoriteAdd.disabled=favoriteSelect.disabled;for(const {edit} of bars)edit.disabled=!key||busy;weeklyHost.hidden=session()?.manager!==true;for(const [,check] of weeklyChecks)check.disabled=!active||weeklyHost.hidden;}
  function close(redraw){draft=null;pane.hidden=true;notice.textContent='';if(redraw)preview();controls();}
  function open(){if(!key||busy)return;savedStatus.textContent='';pane.hidden=false;draft=validate(saved);draw();notice.textContent=loaded?'Unsaved preview. Select Save preferences to keep changes.':'Preferences not loaded. Use Reload preferences to try again.';preview();controls();}
  function drawGroup(host,heading,group){host.replaceChildren();node('h4',heading,host);const list=draft[group];
@@ -125,12 +132,12 @@ function mount(doc,panel,actions,session,onChange,navigate){
    for(const [op,title,edge] of [['up','↑ Up',i===0],['down','↓ Down',i===draft.favorites.length-1],['remove','Remove',false]]){const b=button(title,row,()=>{draft=editFavorite(draft,id,op);draw();preview();},true);b.dataset.edge=String(edge);b.setAttribute('aria-label',op==='remove'?'Remove favorite '+label:'Move favorite '+label+' '+op);}
   });favoriteSelect.replaceChildren();opts(favoriteSelect,FAVORITE_IDS.filter(id=>allowed(id)&&!draft.favorites.includes(id)).map(id=>[id,FAVORITES[id][1]]));
  }
- function draw(){if(!draft)return;drawFavorites();theme.value=draft.theme;accent.value=draft.accent;density.value=draft.density;drawGroup(farm,'Farm cards','farm_order');drawGroup(priv,'Private cards','private_order');swatches.replaceChildren();for(const v of Object.values(palette(draft)).slice(0,4)){const s=node('span',undefined,swatches);s.className='fv605-swatch';s.style.background=v;}controls();}
+ function draw(){if(!draft)return;drawFavorites();for(const [id,check] of weeklyChecks)check.checked=draft.weekly_sections.includes(id);theme.value=draft.theme;accent.value=draft.accent;density.value=draft.density;drawGroup(farm,'Farm cards','farm_order');drawGroup(priv,'Private cards','private_order');swatches.replaceChildren();for(const v of Object.values(palette(draft)).slice(0,4)){const s=node('span',undefined,swatches);s.className='fv605-swatch';s.style.background=v;}controls();}
  function change(){if(!loaded||busy||!draft)return;try{draft=validate({...draft,theme:theme.value,accent:accent.value,density:density.value});draw();preview();notice.textContent='Unsaved preview.';}catch{notice.textContent='Choose a valid theme and color.';}}
  theme.addEventListener('change',change);accent.addEventListener('input',change);density.addEventListener('change',change);
  async function verified(s,t){const {data,error}=await s.api.auth.getUser();if(!current(s,t)||error||data?.user?.id!==s.uid)throw Error('Account not verified');}
  async function load(){const s=session();if(!s||s.key!==key||s.api!==api||busy)return;const t=++epoch;busy=true;loaded=false;notice.textContent='Loading your preferences…';controls();
-  try{await verified(s,t);const {data,error}=await s.api.from(TABLE).select('user_id,theme,accent,density,farm_order,private_order,hidden_cards,favorites,version').eq('user_id',s.uid).maybeSingle();if(!current(s,t))return;if(error||data&&(data.user_id!==s.uid||!Number.isInteger(data.version)))throw Error('Preference scope changed');saved=data?validate(data):defaults();version=data?.version??null;loaded=true;if(!pane.hidden)draft=validate(saved);notice.textContent=data?'Saved preferences loaded.':'Original layout loaded. Save to customize.';draw();preview();}
+  try{await verified(s,t);const {data,error}=await s.api.from(TABLE).select('user_id,theme,accent,density,farm_order,private_order,hidden_cards,favorites,weekly_sections,version').eq('user_id',s.uid).maybeSingle();if(!current(s,t))return;if(error||data&&(data.user_id!==s.uid||!Number.isInteger(data.version)))throw Error('Preference scope changed');saved=data?validate(data):defaults();version=data?.version??null;loaded=true;if(!pane.hidden)draft=validate(saved);notice.textContent=data?'Saved preferences loaded.':'Original layout loaded. Save to customize.';draw();preview();}
   catch{if(current(s,t)){saved=defaults();draft=pane.hidden?null:defaults();version=null;notice.textContent='Unable to load preferences. Reload before saving.';draw();preview();}}
   finally{if(current(s,t)){busy=false;controls();}}
  }
@@ -140,7 +147,7 @@ function mount(doc,panel,actions,session,onChange,navigate){
   try{
    await verified(s,t);if(!current(s,t))return;
    let q=old===null?s.api.from(TABLE).insert({...v,user_id:s.uid}):s.api.from(TABLE).update({...v,version:old+1,updated_at:new Date().toISOString()}).eq('user_id',s.uid).eq('version',old);
-   const {data,error}=await q.select('user_id,theme,accent,density,farm_order,private_order,hidden_cards,favorites,version').single();
+   const {data,error}=await q.select('user_id,theme,accent,density,farm_order,private_order,hidden_cards,favorites,weekly_sections,version').single();
    if(!current(s,t))return;if(error||data?.user_id!==s.uid||data?.version!==(old===null?1:old+1))throw Error('Save not confirmed');
    saved=validate(data);version=data.version;draft=null;pane.hidden=true;preview();savedStatus.textContent='Preferences saved.';notice.textContent='';
   }catch{if(current(s,t)){loaded=false;notice.textContent='Save not confirmed. Reload preferences before retrying.';}}
@@ -152,8 +159,8 @@ function mount(doc,panel,actions,session,onChange,navigate){
   if(!shown&&!pane.hidden&&!busy)close(true);
   controls();
  }
- return {sync,layout:()=>validate(effective())};
+ return {sync,layout:()=>validate(effective()),openWeekly:()=>{if(session()?.manager!==true)return;open();weeklyHost.scrollIntoView?.({block:'start'});}};
 }
-if(typeof module==='object'&&module.exports)module.exports={defaults,validate,move,toggle,palette,whiteContrast,mount,applyTheme,IDS,FARM,PRIVATE,FAVORITES,DEFAULT_FAVORITES,MAX_FAVORITES,editFavorite,favoriteAllowed};
+if(typeof module==='object'&&module.exports)module.exports={defaults,validate,move,toggle,palette,whiteContrast,mount,applyTheme,IDS,FARM,PRIVATE,FAVORITES,DEFAULT_FAVORITES,MAX_FAVORITES,editFavorite,favoriteAllowed,WEEKLY_IDS};
 if(root.document)root.fv605DashboardPreferences=Object.freeze({mount,defaults});
 })(typeof window==='undefined'?globalThis:window);

@@ -1,0 +1,96 @@
+name: Phase 60.7 BETA weekly farm summary QA
+on:
+  push:
+    branches: [phase607-weekly-summary-dev]
+permissions:
+  contents: read
+jobs:
+  season:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Model and syntax checks
+        run: |
+          node --check weekly-farm-summary.js
+          node --check production-center.js
+          node tests/test-production-center.cjs
+          node tests/test-weekly-farm-summary.cjs
+          node tests/test-favorite-shortcuts.cjs
+          node --check dashboard-preferences.js
+          node tests/test-dashboard-preferences.cjs
+          node --check daily-overview.js
+          node tests/test-daily-overview.cjs
+          node tests/test-daily-overview-ui.cjs
+          node --check household-planner.js
+          node tests/test-household-planner.cjs
+          node tests/test-household-planner-ui.cjs
+          node --check farm-projects.js
+          node tests/test-farm-projects.cjs
+          node tests/test-farm-projects-ui.cjs
+          node --check personal-planner.js
+          node tests/test-personal-planner.cjs
+          node tests/test-personal-planner-ui.cjs
+          node tests/test-family-reptiles.cjs
+          node --check smart-farm-assistant.js
+          node --check farm-calendar.js
+          node tests/test-phase592-chore-pilot.mjs
+          node tests/test-phase592-chore-pilot-ui.cjs
+          node tests/test-phase593-notifications-center.cjs
+          node tests/test-scheduled-pilot-api.mjs
+          node tests/test-scheduled-pilot-worker.cjs
+          node tests/test-phase591-chore-alerts.cjs
+          node tests/test-phase591-chore-alerts-ui.cjs
+          node tests/test-notification-settings-ui.cjs
+          node tests/test-scheduled-pilot-ui.cjs
+          node tests/test-phase581-alerts.cjs
+          node tests/test-smart-farm-assistant.cjs
+          node tests/test-smart-farm-assistant-ui.cjs
+          node tests/test-smart-assistant-cache.cjs
+          node tests/test-farm-calendar.cjs
+          node --check breeding-planner.js
+          node tests/test-phase588-next-season.cjs
+          node tests/test-phase587-next-steps.cjs
+          node tests/test-phase586-goal-review.cjs
+          node tests/test-phase585-nursery.cjs
+          node tests/test-phase584-workload.cjs
+          node tests/test-phase583-calendar.cjs
+          node tests/test-phase582-readiness.cjs
+          node --check service-worker.js
+          node tests/test-phase579-report.cjs
+          node tests/test-phase578-candidates.cjs
+          node tests/test-phase577-lineage.cjs
+          node tests/test-phase5762-pen.cjs
+          node tests/test-phase5761-register.cjs
+          node tests/test-phase576-trace.cjs
+          node tests/test-phase575-goals.cjs
+          node tests/test-phase574-performance.cjs
+          node tests/test-phase573-lifecycle.cjs
+          node tests/test-season-command-center.cjs
+          node tests/test-breeding-planner.cjs
+          node tests/test-growout-center.cjs
+      - name: Desktop and mobile synthetic browser checks
+        run: |
+          set -eu
+          node tests/build-phase607-browser.cjs
+          node tests/build-phase606-browser.cjs
+          node tests/build-phase605-browser.cjs
+          node tests/build-phase604-browser.cjs
+          node tests/build-phase603-browser.cjs
+          node tests/build-phase602-browser.cjs
+          node tests/build-phase601-browser.cjs
+          node tests/build-phase591-browser.cjs
+          node tests/build-phase581-browser.cjs
+          node tests/build-phase580-browser.cjs
+          python3 -m http.server 8765 --bind 127.0.0.1 >/tmp/fv572-http.log 2>&1 &
+          server=$!
+          trap 'kill "$server" || true' EXIT
+          for i in 1 2 3 4 5; do curl -fsS http://127.0.0.1:8765/tests/phase591-chore-alerts-fixture.generated.html >/dev/null && break; sleep 1; done
+          for fixture in phase607-weekly-fixture.generated.html phase606-favorites-fixture.generated.html phase605-dashboard-fixture.generated.html phase604-daily-fixture.generated.html phase603-household-fixture.generated.html phase602-projects-fixture.generated.html phase601-planner-fixture.generated.html phase591-chore-alerts-fixture.generated.html phase581-breeding-alerts-fixture.generated.html phase580-hub-fixture.generated.html; do
+            for size in 1280,900 390,844; do
+              profile=$(mktemp -d)
+              timeout 45s google-chrome --headless --no-sandbox --disable-dev-shm-usage --disable-background-networking --user-data-dir="$profile" --window-size="$size" --virtual-time-budget=20000 --dump-dom "http://127.0.0.1:8765/tests/$fixture" >/tmp/fv572-dom.html 2>/tmp/fv572-chrome.log
+              python3 -c 'import re,sys; h=open("/tmp/fv572-dom.html").read(); m=re.search(r"<pre id=\"qa-result\"[^>]*>.*?</pre>",h,re.S); print(m.group(0) if m else "No QA result"); sys.exit(0 if m and "data-qa-result=\"pass\"" in h else 1)'
+              rm -rf "$profile"
+            done
+          done
