@@ -1,0 +1,4 @@
+const fs=require('node:fs'),assert=require('node:assert/strict');
+const html=fs.readFileSync('index.html','utf8'),nav=html.match(/<script id="fv46script">([\s\S]*?)<\/script>/)?.[1],split=html.match(/<script id="fv483split">([\s\S]*?)<\/script>/)?.[1];assert(nav&&split&&nav.includes("'fvPersonalPlannerPanel','Personal planner'"));
+const clean=html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,'').replace(/<\/body>\s*<\/html>\s*$/i,'');
+fs.writeFileSync('tests/phase601-planner-fixture.generated.html',clean+'<pre id="qa-result">Running</pre><script src="../breeding-planner.js"></script><script src="phase571-mock.js"></script><script>'+split+'</script><script>'+nav+'</script><script src="phase601-browser-mock.js"></script><script src="../personal-planner.js"></script><script src="phase601-browser.js"></script></body></html>');
