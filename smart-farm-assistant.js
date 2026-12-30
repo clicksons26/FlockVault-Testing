@@ -381,8 +381,16 @@ function boot(){
  const grid=parent=>{const e=node('div',undefined,parent);e.style.cssText='display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%, 170px),1fr));gap:10px;align-items:end';return e;};
  const field=(label,tag,parent)=>{const l=node('label',label,parent),e=node(tag,undefined,l);e.style.cssText='display:block;width:100%;min-width:0;margin-top:5px';return e;};
  const options=(sel,items)=>{for(const [v,label] of items){const o=node('option',label,sel);o.value=String(v);}};
+ const notificationPage=doc.getElementById('fv593NotificationPanel');
+ const notificationRoot=notificationPage||section;
+ const notifyCard=(parent)=>{const e=node('section',undefined,parent);e.className='card';e.style.cssText='margin:12px 0;min-width:0;overflow-wrap:anywhere';return e;};
+ if(notificationPage){
+  node('h2','🔔 Notifications',notificationPage);
+  node('p','Phase 59.3 BETA · Automatic recurring alerts are not active. Test alerts send only when you request them.',notificationPage).className='muted';
+ }
  node('h3','🌿 Smart Farm Assistant · Phase 58.1');
  node('p','See due reminders and manage your scheduled chores. Breeding alerts use saved real records; active plan-linked groups are reviewed after 7 days without logged egg or hatch progress.');
+ if(notificationPage)btn('🔔 Open Notifications',section,()=>navigate('fv593NotificationPanel'));
  const settings=grid(section),pick=field('Look ahead','select',settings);options(pick,[3,7,14,30].map(x=>[x,x+' days']));
  const limit=field('Low feed per purchase (lb)','input',settings);limit.type='number';limit.min='0';limit.step='1';
  const age=field('Brooder review age (days; optional)','input',settings);age.type='number';age.min='1';age.max='365';age.placeholder='Your review age';
@@ -396,15 +404,19 @@ function boot(){
  const routine=field('Routine','select',form);options(routine,[['anytime','Anytime'],['morning','Morning'],['evening','Evening']]);
  const save=btn('Save reminder',form,()=>create());
  const actionStatus=node('p','');actionStatus.setAttribute('role','status');
- const notifyBox=node('details');node('summary','🔔 Device notifications · Test',notifyBox);
+ const notifyBox=notifyCard(notificationRoot);node('h3','Your device',notifyBox);
  const notifyState=node('p','Checking notification support…',notifyBox);notifyState.setAttribute('role','status');
  const notifyActions=node('div',undefined,notifyBox);notifyActions.style.cssText='display:flex;flex-wrap:wrap;gap:8px';
  const allowNotify=btn('Enable notifications',notifyActions,()=>enableNotifications());
  const sendNotify=btn('Send test notification',notifyActions,()=>testNotification());
  const notifyMessage=node('p','',notifyBox);notifyMessage.setAttribute('role','status');
- node('p','This local device test does not send anything when FlockVault is closed. Permission is controlled by your browser; LIVE and BETA may share permission on the same website origin. Test notifications contain no farm details. On iPhone or iPad, open the Home Screen web app if browser notifications are unavailable.',notifyBox).className='muted';
+ node('p','The local test checks this device while FlockVault is open. On iPhone or iPad, use the Home Screen app if needed. LIVE and BETA may share browser permission.',notifyBox).className='muted';
+ const enrollmentSlot=node('div',undefined,notifyBox);enrollmentSlot.hidden=true;
+ const timeSlot=node('div',undefined,notificationRoot);
+ const notificationSettings=notifyCard(notificationRoot);
+ const advancedBox=node('details',undefined,notificationRoot);advancedBox.id='fv593Advanced';node('summary','Advanced tests & diagnostics',advancedBox);
  const betaPush=!!betaPushScope(root);
- const pushBox=node('details',undefined,notifyBox);pushBox.hidden=!betaPush;
+ const pushBox=node('details',undefined,advancedBox);pushBox.hidden=!betaPush;
  node('summary','🌿 Background push · Phase 56.3.1 BETA test',pushBox);
  node('p','Prepare the test, then queue a server-sent notification. Once the server confirms, close FlockVault. It will attempt a generic test alert in 15 seconds. Automatic reminders are not enabled.',pushBox);
  const prepPush=btn('Prepare background test',pushBox,()=>preparePush());
@@ -435,18 +447,21 @@ function boot(){
   catch(e){if(pushCurrent(id,t))pushStatus.textContent=String(e?.message||e);}
   finally{if(pushCurrent(id,t)){pushLocked=false;pushControls();}}
  }
- const notificationSettings=node('details',undefined,notifyBox);notificationSettings.hidden=!betaPush;
- node('summary','⚙ Smart notification settings · Phase 56.3.2 BETA',notificationSettings);
- node('p','Save your account preferences and connect private devices. Scheduled alerts are not active in this BETA phase.',notificationSettings);
+ notificationSettings.hidden=!betaPush;advancedBox.hidden=!betaPush;
+ node('h3','Timed chore test',notificationSettings);
+ node('p','Save a chore time 3–60 minutes ahead. With this device connected and chore reminders enabled, preview alerts and queue your test.',notificationSettings);
  const nsLoad=btn('Load notification settings',notificationSettings,()=>loadNotificationSettings());
  const nsStatus=node('p','',notificationSettings);nsStatus.setAttribute('role','status');
  const nsPanel=node('div',undefined,notificationSettings);nsPanel.hidden=true;
+ const choreTestSlot=node('div',undefined,nsPanel);
+ const preferencesBox=node('details',undefined,nsPanel);preferencesBox.id='fv593Preferences';
+ node('summary','Preferences & quiet hours',preferencesBox);
  const labelCheck=(parent,label)=>{const l=node('label',undefined,parent);l.style.cssText='display:flex;align-items:center;gap:8px';const i=node('input',undefined,l);i.type='checkbox';node('span',label,l);return i;};
- const nsMaster=labelCheck(nsPanel,'Enable future scheduled reminders (not sending yet)');
- node('h4','Reminder categories',nsPanel);
- const nsCats={};for(const [k,label] of [['lockdown','Incubator lockdown'],['hatch','Expected hatch · morning'],['vet','Veterinary appointments'],['medications','Vaccinations and medications · recorded times'],['puppy','Puppy milestones · morning'],['chores','Daily chores · scheduled time'],['feed','Low feed inventory · below minimum'],['overdue','Overdue tasks · morning summary'],['personal','Personal appointments · future module'],['bills','Upcoming bills · future module']])nsCats[k]=labelCheck(nsPanel,label);
- node('h4','Reminder timing · Central time',nsPanel);
- const nsTiming=grid(nsPanel);
+ const nsMaster=labelCheck(preferencesBox,'Enable future scheduled reminders (not sending yet)');
+ node('h4','Reminder categories',preferencesBox);
+ const nsCats={};for(const [k,label] of [['lockdown','Incubator lockdown'],['hatch','Expected hatch · morning'],['vet','Veterinary appointments'],['medications','Vaccinations and medications · recorded times'],['puppy','Puppy milestones · morning'],['chores','Daily chores · scheduled time'],['feed','Low feed inventory · below minimum'],['overdue','Overdue tasks · morning summary'],['personal','Personal appointments · future module'],['bills','Upcoming bills · future module']])nsCats[k]=labelCheck(preferencesBox,label);
+ node('h4','Reminder timing · Central time',preferencesBox);
+ const nsTiming=grid(preferencesBox);
  const nsLock=field('Lockdown lead (days)', 'input',nsTiming);nsLock.type='number';nsLock.min='1';nsLock.max='7';nsLock.step='1';
  const nsVet1=field('Vet first alert (hours before)','input',nsTiming);nsVet1.type='number';nsVet1.min='1';nsVet1.max='168';nsVet1.step='1';
  const nsVet2=field('Vet second alert (hours before)','input',nsTiming);nsVet2.type='number';nsVet2.min='0';nsVet2.max='24';nsVet2.step='1';
@@ -454,8 +469,8 @@ function boot(){
  const nsMorning=field('Morning alerts','input',nsTiming);nsMorning.type='time';
  const nsQuietStart=field('Quiet hours start','input',nsTiming);nsQuietStart.type='time';
  const nsQuietEnd=field('Quiet hours end','input',nsTiming);nsQuietEnd.type='time';
- const nsSave=btn('Save notification preferences',nsPanel,()=>saveNotificationSettings());
- const previewBox=node('details',undefined,nsPanel);
+ const nsSave=btn('Save notification preferences',preferencesBox,()=>saveNotificationSettings());
+ const previewBox=node('details',undefined,advancedBox);
  node('summary','📅 Schedule preview · Phase 56.3.3A BETA',previewBox);
  node('p','See the next 30 days of possible alerts from saved settings and current farm and family records. Preview only: nothing is queued or sent.',previewBox);
  const previewLoad=btn('Preview upcoming notifications',previewBox,()=>previewSchedules());
@@ -486,20 +501,18 @@ function boot(){
   }catch(e){if(nsCurrent(id,t)){clearPreview();previewStatus.textContent='Unable to calculate this preview. No notification was sent.';}}
   finally{if(nsCurrent(id,t)){nsBusy=false;nsControls();}}
  }
- const chorePreviewBox=node('details',undefined,nsPanel);chorePreviewBox.id='fv591Preview';
- node('summary','📅 Chore & overdue preview · Phase 59.1',chorePreviewBox);
- node('p','Preview the next 14 days from saved chores and notification preferences in Central time. Overdue summaries count existing unfinished occurrences only. Nothing is queued or sent.',chorePreviewBox);
+ const chorePreviewBox=node('div',undefined,choreTestSlot);chorePreviewBox.id='fv591Preview';
  const chorePreviewLoad=btn('Preview chore and overdue alerts',chorePreviewBox,()=>previewChoreSchedules());chorePreviewLoad.id='fv591PreviewLoad';
  const chorePreviewStatus=node('p','',chorePreviewBox);chorePreviewStatus.id='fv591PreviewStatus';chorePreviewStatus.setAttribute('role','status');
- const chorePreviewList=node('div',undefined,chorePreviewBox);chorePreviewList.id='fv591PreviewList';chorePreviewList.style.cssText='display:grid;gap:6px;max-height:400px;overflow:auto';
- const choreTestBox=node('details',undefined,chorePreviewBox);choreTestBox.id='fv592Test';
- node('summary','🔔 Timed chore notification test · Phase 59.2 BETA',choreTestBox);
- node('p','Set a saved, unfinished chore alert 3–60 minutes from now (Central time). Save enabled future reminders and daily chores in notification preferences, refresh the preview, and connect this device. Choose one eligible occurrence. The server will attempt one generic private notification at the saved time; no recurring alerts are enabled. Quiet-hour-adjusted alerts are not eligible for this test.',choreTestBox);
+ const choreTestBox=node('div',undefined,chorePreviewBox);choreTestBox.id='fv592Test';
  const choreTestSelect=field('Select upcoming chore test','select',choreTestBox);
  const choreTestButton=btn('Queue timed chore test',choreTestBox,()=>queueChoreTest());
  const choreTestCheck=btn('Check chore test status',choreTestBox,()=>pilotRequest('status'));
  const choreTestCancel=btn('Cancel chore test',choreTestBox,()=>pilotJob?.id?pilotRequest('cancel',{id:pilotJob.id}):undefined);
  const choreTestStatus=node('p','',choreTestBox);choreTestStatus.setAttribute('role','status');
+ node('p','One private test only. Quiet-hour-adjusted alerts are not eligible.',choreTestBox).className='muted';
+ const previewResults=node('details',undefined,chorePreviewBox);node('summary','See full 14-day chore & overdue preview',previewResults);
+ const chorePreviewList=node('div',undefined,previewResults);chorePreviewList.id='fv591PreviewList';chorePreviewList.style.cssText='display:grid;gap:6px;max-height:400px;overflow:auto';
  let choreChoices=[];
  const selectedChoreTest=()=>choreChoices.find(x=>x.key===choreTestSelect.value&&Date.parse(x.sendAt)-Date.now()>=180000&&Date.parse(x.sendAt)-Date.now()<=3600000);
  function setChoreChoices(data){
@@ -527,9 +540,9 @@ function boot(){
   }catch(e){if(current())chorePreviewStatus.textContent='Unable to preview: '+String(e?.message||e);}
   finally{if(nsCurrent(id,t)){if(!current()){clearChorePreview();chorePreviewStatus.textContent='Farm records refreshed. Run preview again.';}nsBusy=false;nsControls();}}
  }
- const pilotBox=node('details',undefined,nsPanel);
+ const pilotBox=node('details',undefined,advancedBox);
  node('summary','🔔 Scheduled background test · Phase 56.3.3B BETA',pilotBox);
- node('p','Connect this private device below, then request one generic test notification. It is queued on the server for about 2–3 minutes and may arrive while FlockVault is closed. No farm or pet details are sent. This is not automatic reminder delivery.',pilotBox);
+ node('p','Connect your private device in Your device, then request one generic test notification. It is queued on the server for about 2–3 minutes and may arrive while FlockVault is closed. No farm or pet details are sent. This is not automatic reminder delivery.',pilotBox);
  const pilotQueue=btn('Queue scheduled test',pilotBox,()=>queuePilot());
  const pilotCheck=btn('Check scheduled test status',pilotBox,()=>pilotRequest('status'));
  const pilotCancel=btn('Cancel scheduled test',pilotBox,()=>pilotJob?.id?pilotRequest('cancel',{id:pilotJob.id}):undefined);
@@ -590,7 +603,7 @@ function boot(){
   const a=selectedChoreTest();if(nsBusy||busy||!nsLoaded||!a||!root.confirm('Queue ONE private timed chore notification for '+a.eventDate+' '+a.eventTime+' Central time? No farm details will be sent.'))return;
   return pilotRequest('queue-chore',{id:root.crypto.randomUUID(),consent:true,choreId:a.id,eventDate:a.eventDate,sendAt:a.sendAt});
  }
- const vetBox=node('details',undefined,nsPanel);
+ const vetBox=node('details',undefined,advancedBox);
  node('summary','🐾 Vet alert rehearsal · Phase 56.3.4A BETA',vetBox);
  node('p','Rehearse the next saved timed pet vet alert. The server checks your appointment and notification preferences again in about 2–3 minutes. This is a dry run: no phone notification will be sent, and no appointments or preferences will be changed.',vetBox);
  const vetQueue=btn('Start vet alert rehearsal',vetBox,()=>{if(!nsLoaded||nsBusy||!root.confirm('Rehearse the next saved veterinary alert? No phone notification will be sent.'))return;return vetRequest('queue',{consent:true});});
@@ -617,16 +630,16 @@ function boot(){
   }catch(e){if(nsCurrent(id,t))vetStatus.textContent='Not confirmed: '+String(e?.message||e);}
   finally{if(nsCurrent(id,t)){nsBusy=false;nsControls();}}
  }
- node('h4','Connected devices',nsPanel);
- node('p','Only connect a private device you control. Device enrollment persists across closing the app; remove the device before sharing it or switching accounts. Removing a device stops future scheduled alerts to it; it does not change browser notification permission.',nsPanel).className='muted';
- const nsList=node('div',undefined,nsPanel);
- const nsDeviceName=field('Device name','input',nsPanel);nsDeviceName.maxLength=60;nsDeviceName.placeholder='e.g. My Motorola or Work computer';
- const nsPrepare=btn('Prepare this device',nsPanel,()=>prepareEnrollment());
- const nsEnroll=btn('Connect this device',nsPanel,()=>connectEnrollment());
+ node('h4','Connected devices',enrollmentSlot);
+ node('p','Connect a private device once for background alerts. Remove it before sharing it or switching accounts.',enrollmentSlot).className='muted';
+ const nsList=node('div',undefined,enrollmentSlot);
+ const nsDeviceName=field('Device name','input',enrollmentSlot);nsDeviceName.maxLength=60;nsDeviceName.placeholder='e.g. My Motorola or Work computer';
+ const nsPrepare=btn('Prepare this device',enrollmentSlot,()=>prepareEnrollment());
+ const nsEnroll=btn('Connect this device',enrollmentSlot,()=>connectEnrollment());
  let nsLoaded=false,nsBusy=false,nsPrepared=null,nsToken=0,nsRows=[],nsButtons=[];
  function nsControls(){
   const visible=betaPush&&!!identity, ready=visible&&nsLoaded&&!nsBusy;
-  vetQueue.disabled=!ready||vetJob?.state==='pending';vetCheck.disabled=!ready;vetCancel.disabled=!ready||vetJob?.state!=='pending';nsLoad.disabled=!visible||nsBusy;nsSave.disabled=!ready;previewLoad.disabled=!ready;chorePreviewLoad.disabled=!ready||busy;nsPanel.hidden=!nsLoaded;
+  vetQueue.disabled=!ready||vetJob?.state==='pending';vetCheck.disabled=!ready;vetCancel.disabled=!ready||vetJob?.state!=='pending';nsLoad.disabled=!visible||nsBusy;nsSave.disabled=!ready;previewLoad.disabled=!ready;chorePreviewLoad.disabled=!ready||busy;nsPanel.hidden=!nsLoaded;enrollmentSlot.hidden=!nsLoaded||!betaPush;
   const allowed=ready&&notificationCapability(root)==='granted';
   nsPrepare.disabled=!allowed;nsEnroll.disabled=!allowed||!nsPrepared;pilotQueue.disabled=!allowed||!nsRows.length||['pending','offered','sending'].includes(pilotJob?.state);pilotCheck.disabled=!ready;pilotCancel.disabled=!ready||!pilotJob||!['pending','offered'].includes(pilotJob.state);
   choreTestSelect.disabled=!ready||busy;choreTestButton.disabled=!allowed||busy||!nsRows.length||!selectedChoreTest()||['pending','offered','sending'].includes(pilotJob?.state);choreTestCheck.disabled=!ready;choreTestCancel.disabled=!ready||!pilotJob||!['pending','offered'].includes(pilotJob.state);
@@ -634,11 +647,12 @@ function boot(){
   for(const e of nsButtons)e.disabled=!ready;
  }
  function nsCurrent(id,t){return !!id&&t===nsToken&&identity===id&&scope(bridge())===id;}
- function resetNotificationSettings(){clearVet();clearPilot();clearPreview();clearChorePreview();nsToken++;nsLoaded=false;nsBusy=false;nsPrepared=null;nsRows=[];nsButtons=[];nsList.replaceChildren();nsStatus.textContent='';nsDeviceName.value='';nsPanel.hidden=true;}
+ function resetNotificationSettings(){clearVet();clearPilot();clearPreview();clearChorePreview();nsToken++;nsLoaded=false;nsBusy=false;nsPrepared=null;nsRows=[];nsButtons=[];nsList.replaceChildren();nsStatus.textContent='';nsDeviceName.value='';nsPanel.hidden=true;enrollmentSlot.hidden=true;preferencesBox.open=false;advancedBox.open=false;}
  function nsApply(result,applyPrefs=true){
   const s=result.settings;
   if(!s||typeof s.enabled!=='boolean'||!s.categories||!Array.isArray(result.devices)||result.schedulerActive!==false)throw Error('Notification settings were not confirmed.');
   if(applyPrefs){
+   if(notificationPage&&!nsLoaded&&(!s.enabled||s.categories.chores!==true))preferencesBox.open=true;
    nsMaster.checked=s.enabled;for(const [k,el] of Object.entries(nsCats))el.checked=s.categories[k]===true;
    nsLock.value=String(s.lockdownDays);nsVet1.value=String(s.vetHoursFirst);nsVet2.value=String(s.vetHoursSecond);nsBills.value=String(s.billsDays);
    nsMorning.value=s.morning;nsQuietStart.value=s.quietStart;nsQuietEnd.value=s.quietEnd;
@@ -695,8 +709,9 @@ function boot(){
  const checklist=node('div',undefined,dailyBox);checklist.style.cssText='display:grid;gap:8px;max-height:560px;overflow:auto';
  const historyBox=node('details',undefined,dailyBox);node('summary','Last 7 days · completion history',historyBox);const historyList=node('div',undefined,historyBox);
  node('p','Chores without an assigned routine appear under Anytime. Pen groups use the area saved on each chore. History shows recorded completions by scheduled date.',dailyBox).className='muted';
- const timeBox=node('details');timeBox.id='fv591Times';
- node('summary','🔔 Chore alert times · Phase 59.1',timeBox);
+ const timeBox=notifyCard(timeSlot);timeBox.id='fv591Times';
+ node('h3','Chore alert times · Central time',timeBox);
+ const timeRefresh=btn('Refresh chores',timeBox,()=>refresh());
  node('p','Optional exact Central-time alert times for saved farm chores. Leave blank for no timed alert. This does not change the checklist or send notifications.',timeBox);
  const timeStatus=node('p','',timeBox);timeStatus.id='fv591TimeStatus';
  const timeMessage=node('p','',timeBox);timeMessage.setAttribute('role','status');
@@ -718,7 +733,7 @@ function boot(){
  const list=node('div');list.style.cssText='max-height:520px;overflow:auto;display:grid;gap:8px';
  const notice=node('p','Preferences are saved on this device per farm and account. Recurring chores show the past 14 days. Brooder review is for hatch groups only. Backup reminders do not verify backups. Automatic reminder notifications are not enabled.');notice.className='muted';
  const anchor=target.querySelector('h2');if(anchor)anchor.after(section);else target.prepend(section);
- let identity='',token=0,rows=null,loadedAt=0,wasVisible=false,view='all',busy=false,mutation=0,pendingCreate=null,notifyToken=0,notifyBusy=false,previousPermission='';
+ let identity='',token=0,rows=null,loadedAt=0,wasVisible=false,wasNotificationsVisible=false,view='all',busy=false,mutation=0,pendingCreate=null,notifyToken=0,notifyBusy=false,previousPermission='';
  function bridge(){const b=root.__fvBreedingResultsBridge?.();return b?.api&&b?.ctx?.farm_id&&b?.me?.id?b:null;}
  function drawNotificationState(){
   const p=notificationCapability(root);previousPermission=p;
@@ -782,12 +797,12 @@ function boot(){
   }
   if(shown.length>120)node('p','Showing first 120 reminders. Shorten look-ahead to narrow the list.',list);
  }
- async function refresh(){const b=bridge(),id=scope(b);if(!id||id!==identity||busy)return;clear('Loading saved reminders…');const t=token;button.disabled=true;
+ async function refresh(){const b=bridge(),id=scope(b);if(!id||id!==identity||busy)return;clear('Loading saved reminders…');const t=token;button.disabled=true;timeRefresh.disabled=true;
   try{const auth=await b.api.auth.getUser();if(auth.error||auth.data?.user?.id!==b.me.id)throw Error('Session could not be verified. Sign in again.');
    const loaded=[];for(let offset=0;offset<20000;offset+=500){if(t!==token||scope(bridge())!==id)return;const q=await b.api.from('farm_records').select('id,record_type,payload,created_at').eq('farm_id',b.ctx.farm_id).in('record_type',['hatch','health','chore','feed','bird','pen']).order('id').range(offset,offset+499);if(q.error)throw q.error;loaded.push(...(q.data||[]));if((q.data||[]).length<500)break;if(offset===19500)throw Error('Reminder scan limit reached.');}
    if(t!==token||scope(bridge())!==id)return;rows=loaded;loadedAt=Date.now();draw();
-  }catch(e){if(t===token&&scope(bridge())===id){rows=null;list.replaceChildren();checklist.replaceChildren();historyList.replaceChildren();dailyStatus.textContent='Unable to load checklist.';progress.max=1;progress.value=0;status.textContent='Unable to load reminders: '+String(e?.message||e);}}finally{if(t===token)button.disabled=busy;}}
- function controls(){save.disabled=busy;button.disabled=busy;for(const e of [title,area,date,category,repeat,routine])e.disabled=busy;draw();}
+  }catch(e){if(t===token&&scope(bridge())===id){rows=null;list.replaceChildren();checklist.replaceChildren();historyList.replaceChildren();dailyStatus.textContent='Unable to load checklist.';progress.max=1;progress.value=0;status.textContent='Unable to load reminders: '+String(e?.message||e);}}finally{if(t===token){button.disabled=busy;timeRefresh.disabled=busy;}}}
+ function controls(){save.disabled=busy;button.disabled=busy;timeRefresh.disabled=busy;for(const e of [title,area,date,category,repeat,routine])e.disabled=busy;draw();}
  async function mutate(action,success,messageEl=actionStatus){if(busy||!identity||scope(bridge())!==identity||bridge()?.manager!==true)return;const id=identity,t=++mutation;busy=true;messageEl.textContent='Saving…';controls();nsControls();
   try{const message=await action(id);if(t!==mutation||scope(bridge())!==id)return;success();messageEl.textContent=message;}
   catch(e){if(t===mutation&&scope(bridge())===id)messageEl.textContent='Not confirmed: '+String(e?.message||e);}
@@ -798,9 +813,13 @@ function boot(){
  function finish(chore,a){if(busy||!root.confirm('Mark '+a.title+' complete for '+a.date+'?'))return;mutate(key=>completeChore(bridge,key,chore.id,a.date,uuidFor,localDay(),chore.payload.fv431_task===true),()=>{});}
  for(const e of [pick,limit,age])e.addEventListener('change',()=>{savePrefs();draw();});
  let lastManager=null;
- function sync(){const b=bridge(),id=scope(b),manager=b?.manager===true;if(id!==identity){identity=id;mutation++;notifyToken++;notifyBusy=false;notifyMessage.textContent='';pushToken++;pushLocked=false;pushPrepared=null;pushStatus.textContent='';resetNotificationSettings();drawNotificationState();busy=false;resetForm();routineFilter.value='all';completedToggle.checked=false;historyBox.open=false;loadPrefs();actionStatus.textContent='';timeMessage.textContent='';clear(id?'Refresh reminders to load your farm.':'');wasVisible=false;controls();}
+ function sync(){const b=bridge(),id=scope(b),manager=b?.manager===true;if(id!==identity){identity=id;mutation++;notifyToken++;notifyBusy=false;notifyMessage.textContent='';pushToken++;pushLocked=false;pushPrepared=null;pushStatus.textContent='';resetNotificationSettings();drawNotificationState();busy=false;resetForm();routineFilter.value='all';completedToggle.checked=false;historyBox.open=false;loadPrefs();actionStatus.textContent='';timeMessage.textContent='';clear(id?'Refresh reminders to load your farm.':'');wasVisible=false;wasNotificationsVisible=false;controls();}
   if(manager!==lastManager){lastManager=manager;addBox.hidden=!manager;draw();}
-  if(notificationCapability(root)!==previousPermission)drawNotificationState();section.hidden=!id;const visible=!!id&&target.getClientRects().length>0;if(visible&&!wasVisible&&!button.disabled)refresh();wasVisible=visible;
+  if(notificationCapability(root)!==previousPermission)drawNotificationState();section.hidden=!id;if(notificationPage)notificationPage.hidden=!id;
+  const visible=!!id&&target.getClientRects().length>0,notificationVisible=!!id&&!!notificationPage&&notificationPage.getClientRects().length>0;
+  if(((visible&&!wasVisible)||(notificationVisible&&!wasNotificationsVisible))&&!button.disabled)refresh();
+  if(notificationVisible&&!wasNotificationsVisible&&betaPush&&!nsLoaded&&!nsBusy)loadNotificationSettings();
+  wasVisible=visible;wasNotificationsVisible=notificationVisible;
  }
  root.setInterval(sync,600);sync();
 }
