@@ -1,0 +1,7 @@
+# Phase 60.1 — Personal Daily Planner (BETA)
+
+Farm & Family → Personal planner. Account-private tasks and appointments, optional Central time, daily/weekly/monthly repetition and optional end date, Today / Next 30 days / Overdue / specific date / All schedules / Archived views. Monthly repeats use the original calendar day or the shorter month's last day. Recurring overdue view covers 30 days; older dates can be selected. Completed dates are preserved; dates and recurrence cannot be changed after completion history exists. Archive/restore rather than hard delete. Private JSON export is separate from the farm/Family Center backups (export only; no import or automatic reminders in Phase 60.1).
+
+New table fv_personal_planner with owner-only RLS, authenticated SELECT/INSERT/UPDATE, no anonymous access or hard-delete grant. Separate from shared farm records and existing family shares. Account-scoped reads and writes; optimistic version checks; read-only refresh; no push notification or scheduler changes. BETA schema migration: sql/phase601-private-planner.sql. Database owner and foreign-account assertions in tests/phase601-private-planner-rls.sql; test writes rolled back.
+
+Run tests/test-personal-planner.cjs and tests/test-personal-planner-ui.cjs, plus synthetic desktop/mobile browser fixture; BETA user device smoke test still required before LIVE.
