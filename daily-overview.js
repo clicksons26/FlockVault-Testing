@@ -263,6 +263,7 @@ const STYLE=`
 #commandCenter .fv611-disclosure>summary,#commandCenter .fv611-reminder-settings>summary,#commandCenter #fv526Assistant>details>summary{cursor:pointer;padding:12px;font-weight:650;min-height:44px;line-height:1.4;color:var(--fv605-nav,#31583a)}
 #commandCenter .fv611-disclosure>summary:focus-visible,#commandCenter .fv611-reminder-settings>summary:focus-visible,#commandCenter #fv526Assistant>details>summary:focus-visible{outline:2px solid var(--fv605-accent,#345d43);outline-offset:2px;border-radius:6px}
 #commandCenter .fv611-disclosure-body{padding:0 12px 12px}
+#commandCenter .fv611-disclosure:not([open])>.fv611-disclosure-body{display:none!important}
 #commandCenter .fv611-disclosure-body h3{font-size:1rem;margin:12px 0 6px}
 #commandCenter .fv611-assistant-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0}
 #commandCenter .fv611-assistant-actions button{margin:0;min-height:44px}
