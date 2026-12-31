@@ -1,6 +1,6 @@
 'use strict';
 (async()=>{
-const $=id=>document.getElementById(id),delay=ms=>new Promise(r=>setTimeout(r,ms)),check=(v,m)=>{if(!v)throw Error(m);},wait=async(fn,m)=>{for(let i=0;i<120;i++){if(fn())return;await delay(50);}throw Error(m||'Timed out');};
+const $=id=>document.getElementById(id),delay=ms=>new Promise(r=>setTimeout(r,ms)),check=(v,m)=>{if(!v)throw Error(m);},wait=async(fn,m)=>{for(let i=0;i<120;i++){if(fn())return;await delay(50);}throw Error((m||'Timed out')+' | status: '+$('fv613Status')?.textContent+' | notice: '+$('fv614Notice')?.textContent+' | dialog: '+$('fv6141Edit')?.textContent);};
 const button=(root,label)=>[...root.querySelectorAll('button')].find(x=>x.textContent.trim()===label),panel=$('fv613Panel'),list=$('fv613Issues'),bridge=window.__qaBridge;
 let uid='user',reviewReads=0,reviewWrites=0,farmReads=0,farmWrites=0,marks=new Map();
 const farmRows=[{id:'group-pen',farm_id:'farm',record_type:'pen',payload:{name:'Healthy Yard'}},{id:'saved-bird',farm_id:'farm',record_type:'bird',payload:{id:'B-01',name:'Saved bird',breed:'Silkie',sex:'Unknown',pen:'group-pen'}},{id:'foreign-bird',farm_id:'other',record_type:'bird',payload:{name:'Foreign bird'}}],original=JSON.stringify(farmRows);
@@ -8,26 +8,26 @@ bridge.api={auth:{getUser:async()=>({data:{user:{id:uid}}})},from(table){check([
 const state=v=>{$('fv614State').value=v;$('fv614State').dispatchEvent(new Event('change'));};
 const task=text=>[...list.querySelectorAll('article')].find(a=>a.querySelector('h3')?.textContent.includes(text));
 try{
- await wait(()=>button($('fv46groups'),'Admin'),'Admin absent');button($('fv46groups'),'Admin').click();button($('fv46sub'),'Data health check').click();await wait(()=>!panel.classList.contains('fv46off')&&!$('fv613Run').disabled);
- $('fv613Sample').click();await wait(()=>($('fv613Status').textContent.includes('SAMPLE ONLY')));button($('fv614Bar'),'Open cleanup checklist').click();await wait(()=>task('Young pullet · sex'),'Sample cleanup missing');
+ await wait(()=>button($('fv46groups'),'Admin'),'Admin absent');button($('fv46groups'),'Admin').click();button($('fv46sub'),'Data health check').click();await wait(()=>!panel.classList.contains('fv46off')&&!$('fv613Run').disabled,'Admin panel opening');
+ $('fv613Sample').click();await wait(()=>($('fv613Status').textContent.includes('SAMPLE ONLY')),'Sample check');button($('fv614Bar'),'Open cleanup checklist').click();await wait(()=>task('Young pullet · sex'),'Sample cleanup missing');
  check(!farmReads&&!reviewReads&&!reviewWrites,'Sample touched database');check(document.documentElement.scrollWidth<=innerWidth,'Mobile overflow');
 
  const open=(name)=>button(task(name),'✏️ Edit bird details').click();
  const dialog=()=>$('fv6141Edit'),field=k=>dialog().querySelector('[name="'+k+'"]');
  open('Young pullet · sex');check(dialog()?.open,'No sample editor');check(document.documentElement.scrollWidth<=innerWidth,'Editor overflow');
- field('sex').value='Hen/Female';button(dialog(),'Cancel').click();await wait(()=>!dialog());check(task('Young pullet · sex'),'Cancel mutated sample');
+ field('sex').value='Hen/Female';button(dialog(),'Cancel').click();await wait(()=>!dialog(),'Cancel dialog');check(task('Young pullet · sex'),'Cancel mutated sample');
  open('Young pullet · sex');field('sex').value='Hen/Female';field('hatch_date').value='2026-10-01';field('pen').value='pen2';button(dialog(),'Save corrections').click();
- await wait(()=>!dialog()&&$('fv614Notice').textContent.includes('Sample corrected'));check(!task('Young pullet · sex')&&!task('Young pullet · known/valid hatch date'),'Resolved tasks not cleared');check(!farmReads&&!reviewReads&&!reviewWrites&&!farmWrites,'Sample touched cloud');
- $('fv613Run').click();await wait(()=>$('fv613Status').textContent.includes('Saved snapshot'));button($('fv614Bar'),'Open cleanup checklist').click();await wait(()=>task('Saved bird · sex'));
- open('Saved bird · sex');field('sex').value='Hen/Female';field('hatch_date').value='2099-01-01';button(dialog(),'Save corrections').click();await wait(()=>dialog()?.textContent.includes('not in the future'));check(!farmWrites,'Invalid date wrote');
+ await wait(()=>!dialog()&&$('fv614Notice').textContent.includes('Sample corrected'),'Sample edit save');check(!task('Young pullet · sex')&&!task('Young pullet · known/valid hatch date'),'Resolved tasks not cleared');check(!farmReads&&!reviewReads&&!reviewWrites&&!farmWrites,'Sample touched cloud');
+ $('fv613Run').click();await wait(()=>$('fv613Status').textContent.includes('Saved snapshot'),'Saved snapshot');button($('fv614Bar'),'Open cleanup checklist').click();await wait(()=>task('Saved bird · sex'),'Saved bird task');
+ open('Saved bird · sex');field('sex').value='Hen/Female';field('hatch_date').value='2099-01-01';button(dialog(),'Save corrections').click();await wait(()=>dialog()?.textContent.includes('not in the future'),'Future date validation');check(!farmWrites,'Invalid date wrote');
  field('hatch_date').value='2026-10-01';button(dialog(),'Save corrections').click();
- await wait(()=>!dialog()&&$('fv614Notice').textContent.includes('Correction saved and verified'));
+ await wait(()=>!dialog()&&$('fv614Notice').textContent.includes('Correction saved and verified'),'Saved correction');
  check(farmWrites===1&&!reviewWrites,'Wrong write count');check(!task('Saved bird · sex')&&!task('Saved bird · known/valid hatch date'),'Saved findings remain');
  check(farmRows[1].payload.sex==='Hen/Female'&&farmRows[1].payload.hatch_date==='2026-10-01'&&farmRows[1].payload._fv_451_history[0].previous.sex==='Unknown','Record or history wrong');
  check(farmRows[2].payload.name==='Foreign bird','Foreign farm mutated');
- farmRows[1].payload.sex='Unknown';$('fv613Run').click();await wait(()=>$('fv613Status').textContent.includes('Saved snapshot'));button($('fv614Bar'),'Open cleanup checklist').click();await wait(()=>task('Saved bird · sex'));
- open('Saved bird · sex');field('sex').value='Roo/Male';farmRows[1].payload.notes='Concurrent change';button(dialog(),'Save corrections').click();await wait(()=>dialog()?.textContent.includes('changed since'));check(farmWrites===1,'Stale update wrote');
- bridge.me={id:'other'};bridge.manager=false;bridge.ctx={farm_id:'farm',role:'member'};uid='other';window.fv613Sync();await wait(()=>!dialog()&&$('fv614Bar').hidden);check(!list.children.length,'Scope leaked');check(farmWrites===1,'Unexpected write');
+ farmRows[1].payload.sex='Unknown';$('fv613Run').click();await wait(()=>$('fv613Status').textContent.includes('Saved snapshot'),'Saved snapshot');button($('fv614Bar'),'Open cleanup checklist').click();await wait(()=>task('Saved bird · sex'),'Saved bird task');
+ open('Saved bird · sex');field('sex').value='Roo/Male';farmRows[1].payload.notes='Concurrent change';button(dialog(),'Save corrections').click();await wait(()=>dialog()?.textContent.includes('changed since'),'Stale correction');check(farmWrites===1,'Stale update wrote');
+ bridge.me={id:'other'};bridge.manager=false;bridge.ctx={farm_id:'farm',role:'member'};uid='other';window.fv613Sync();await wait(()=>!dialog()&&$('fv614Bar').hidden,'Account change');check(!list.children.length,'Scope leaked');check(farmWrites===1,'Unexpected write');
  document.body.dataset.qaResult='pass';$('qa-result').textContent='PASS: direct correction dialog, sample isolation, cancel, date validation, real verified save and history, auto-refreshed findings, stale-write rejection, session isolation, desktop/mobile fit';
 }catch(e){document.body.dataset.qaResult='fail';$('qa-result').textContent=String(e);}
 })();
