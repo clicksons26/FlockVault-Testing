@@ -1,0 +1,22 @@
+'use strict';
+const assert=require('node:assert/strict'),{sample,scan,cleanupTasks,correctionPayload,saveCorrection}=require('../farm-data-health.js');
+(async()=>{
+ const today='2026-12-31',seed=sample(today),farm=seed.farm,uid='manager',bird=seed.rows.find(r=>r.id==='bird3'),before=structuredClone(seed.rows);
+ const patch=correctionPayload(bird,{sex:'Hen/Female',hatch_date:'2026-11-01',pen:'pen2'},seed.rows,today,uid);
+ assert.equal(patch.sex,'Hen/Female');assert.equal(patch.hatch_date,'2026-11-01');assert.equal(patch.pen,'pen2');assert.equal(patch.id,bird.payload.id);
+ assert.deepEqual(patch._fv_451_history[0].previous,bird.payload);assert.equal(patch._fv_451_modified_by,uid);assert.deepEqual(seed.rows,before);
+ const after=seed.rows.map(r=>r.id===bird.id?{...r,payload:patch}:r),tasks=await cleanupTasks(scan(after,farm,today),after);
+ assert(!tasks.some(t=>t.records.some(r=>r.id===bird.id)));
+ for(const changes of [{status:'sold'},{id:'X'},{hatch_date:'2027-01-01'},{hatch_date:'2026-02-30'},{sex:'maybe'},{pen:'missing'},{name:''}])assert.throws(()=>correctionPayload(bird,changes,seed.rows,today,uid));
+ const legacy={...bird,payload:{...bird.payload,birdName:'Legacy',hatchDate:'2026-01-01',pen_name:'North Yard'}};
+ const legacyPatch=correctionPayload(legacy,{name:'Changed',hatch_date:'2026-02-01',pen:''},seed.rows,today,uid);
+ assert.equal(legacyPatch.birdName,'Changed');assert.equal(legacyPatch.hatchDate,'2026-02-01');assert.equal(legacyPatch.pen_name,null);
+ let rows=structuredClone(seed.rows),user=uid,writes=0,allow=true;
+ const s={farm,uid,manager:true,api:{auth:{getUser:async()=>({data:{user:{id:user}}})},from(table){assert.equal(table,'farm_records');let filters=[],patch,types;const q={select(){return q},eq(k,v){filters.push([k,v]);return q},in(k,v){types=v;return q},order(){return q},update(p){patch=p;return q},async range(){assert(filters.some(([k,v])=>k==='farm_id'&&v===farm));return {data:structuredClone(rows.filter(r=>r.farm_id===farm&&types.includes(r.record_type)))}},async single(){assert(filters.some(([k,v])=>k==='farm_id'&&v===farm));assert(filters.some(([k,v])=>k==='record_type'&&v==='bird'));assert(filters.some(([k,v])=>k==='id'&&v===bird.id));assert(filters.some(([k])=>k==='payload'));const match=rows.find(r=>filters.every(([k,v])=>k==='payload'?JSON.stringify(r.payload)===v:r[k]===v));if(!match)return {error:'conflict'};match.payload=structuredClone(patch.payload);writes++;return {data:structuredClone(match)};}};return q;}}};
+ const saved=await saveCorrection(s,()=>allow,bird,{sex:'Hen/Female'},today);assert.equal(saved.payload.sex,'Hen/Female');assert.equal(writes,1);
+ await assert.rejects(()=>saveCorrection(s,()=>allow,bird,{sex:'Roo/Male'},today),/changed since/);
+ await assert.rejects(()=>saveCorrection({...s,manager:false},()=>allow,saved,{sex:'Roo/Male'},today));
+ user='other';await assert.rejects(()=>saveCorrection(s,()=>allow,saved,{sex:'Roo/Male'},today));user=uid;
+ allow=false;await assert.rejects(()=>saveCorrection(s,()=>allow,saved,{sex:'Roo/Male'},today));assert.equal(writes,1);
+ console.log('PASS: explicit field whitelist, valid dates, housing, legacy aliases, edit history, refreshed tasks, scope, stale and changed-record rejection.');
+})().catch(e=>{console.error(e);process.exitCode=1});
