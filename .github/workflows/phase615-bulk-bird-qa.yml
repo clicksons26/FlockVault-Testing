@@ -1,0 +1,42 @@
+name: Phase 61.5 BETA bulk bird editor QA
+on:
+  push:
+    branches: [phase615-bulk-bird-dev]
+permissions:
+  contents: read
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Review state and regression tests
+        run: |
+          node --check bulk-bird-editor.js
+          node tests/test-phase615-bulk-bird.cjs
+          node --check bird-profile-editor.js
+          node tests/bird-profile-sync.cjs
+          node --check farm-data-health.js
+          node --check service-worker.js
+          node tests/test-phase6141-correction.cjs
+          node tests/test-phase614-cleanup.cjs
+          node tests/test-phase613-data-health.cjs
+          node tests/test-phase612-smart-search.cjs
+          node tests/test-dashboard-navigation.cjs
+          node tests/test-phase584-workload.cjs
+          node tests/test-phase585-nursery.cjs
+      - name: Desktop and mobile synthetic browser checks
+        run: |
+          node tests/build-phase615-browser.cjs
+          node tests/build-phase6142-browser.cjs
+          node tests/build-phase6141-browser.cjs
+          node tests/build-phase614-browser.cjs
+          node tests/build-phase613-browser.cjs
+          node tests/build-phase612-browser.cjs
+          node tests/build-phase611-browser.cjs
+          node tests/build-phase610-browser.cjs
+          python3 -m http.server 8765 --bind 127.0.0.1 >/tmp/fv614-http.log 2>&1 &
+          server=$!
+          trap 'kill "$server" || true' EXIT
+          for i in 1 2 3 4 5; do curl -fsS http://127.0.0.1:8765/tests/phase614-cleanup-fixture.generated.html >/dev/null && break; sleep 1; done
+          node tests/run-phase615-browser.cjs
