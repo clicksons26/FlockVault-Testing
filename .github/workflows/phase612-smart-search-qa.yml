@@ -33,11 +33,4 @@ jobs:
           server=$!
           trap 'kill "$server" || true' EXIT
           for i in 1 2 3 4 5; do curl -fsS http://127.0.0.1:8765/tests/phase612-search-fixture.generated.html >/dev/null && break; sleep 1; done
-          for fixture in phase612-search-fixture.generated.html phase611-cleanup-fixture.generated.html phase610-navigation-fixture.generated.html; do
-            for size in 1280,900 390,844; do
-              profile=$(mktemp -d)
-              timeout 45s google-chrome --headless --no-sandbox --disable-dev-shm-usage --disable-background-networking --user-data-dir="$profile" --window-size="$size" --virtual-time-budget=20000 --dump-dom "http://127.0.0.1:8765/tests/$fixture" >/tmp/fv612-dom.html 2>/tmp/fv612-chrome.log
-              python3 -c 'import re,sys; h=open("/tmp/fv612-dom.html").read(); m=re.search(r"<pre id=\x22qa-result\x22[^>]*>.*?</pre>",h,re.S); print(m.group(0) if m else "No QA result"); sys.exit(0 if m and "data-qa-result=\x22pass\x22" in h else 1)'
-              rm -rf "$profile"
-            done
-          done
+          node tests/run-phase612-browser.cjs
