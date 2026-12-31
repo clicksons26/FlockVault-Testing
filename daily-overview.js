@@ -136,3 +136,110 @@ function boot(){
 }
 if(doc.readyState==='loading')doc.addEventListener('DOMContentLoaded',boot,{once:true});else boot();
 })(typeof window==='undefined'?globalThis:window);
+
+
+/* Phase 61.0 — page shortcuts and explicit, machine-only status controls. */
+(function(root){
+'use strict';
+const GROUPS=Object.freeze({
+ Home:[['Dashboard','commandCenter'],['Daily overview','fvDailyOverviewPanel'],['Notifications','fv593NotificationPanel'],['Quick log','fv551QuickPanel'],['Farm tasks','fv550TaskPanel'],['Farm calendar','fv54CalendarPanel'],['Egg inventory','fv544EggPanel'],['Farm overview','fvCommandPanel'],['Loss records','loss454']],
+ Flock:[['Flock & pens','viewer'],['Grow-out planner','fv570Panel'],['Register bird','registrationPanel'],['Edit bird profiles','fvRenameBirdPanel'],['Loss records','loss454'],['Gallery','galleryPanel'],['Add photo','upload']],
+ Hatching:[['Egg Collection','fv483EggPage'],['Incubator management','fv461Panel'],['Incubation','incubationPanel'],['Manage batches','incManagePanel'],['History','incHistoryPanel'],['Hatch calendar','hatchCalendarPanel'],['Hatch performance','hatchDashboardPanel'],['Hatch results','hatchResultsPanel'],['Hatch to nursery','incNurseryPanel'],['Nursery','nurseryPanel'],['Group graduation','groupBrooderPanel'],['Register graduated chick','reconcilePanel'],['Individual graduation','graduationPanel'],['Breeding season planner','fv571Panel'],['Breeding & broody hens','fvBreedingPanel'],['Family trees','fvFamilyPanel']],
+ Care:[['Farm health','fv548HealthPanel'],['Quarantine & recovery','fv549RecoveryPanel'],['Feed inventory','fv547FeedPanel'],['Brooder care','carePanel'],['Supplies & feed','fvInventoryPanel'],['Pen maintenance','fvMaintenancePanel']],
+ Business:[['Production & profitability','fv546ProductionPanel'],['Sales','salesPanel'],['Acquisitions','fv545AcquisitionPanel'],['Receipts','receiptVault'],['Finances & budgets','financePanel']],
+ 'Farm & Family':[['Dogs, cats & litters','fvFamilyCenterPanel'],['Personal planner','fvPersonalPlannerPanel'],['Farm projects','fvFarmProjectsPanel'],['Household planner','fvHouseholdPlannerPanel']],
+ Chores:[['Daily chores','fvChoresPanel'],['Farm calendar','fv54CalendarPanel'],['Hatch calendar','hatchCalendarPanel']],
+ Admin:[['Search records','fvSearchPanel'],['Activity','fvTimelinePanel'],['Backup','fvBackupPanel'],['Trash & restore','fvTrashPanel'],['Edit records','fv451Panel']]
+});
+const PRIORITIES=Object.freeze({Home:['Quick log','Daily overview','Notifications','Farm tasks'],Flock:['Flock & pens','Register bird','Edit bird profiles','Grow-out planner'],Hatching:['Incubator management','Incubation','Hatch results','Hatch calendar','Hatch to nursery','Manage batches','Egg Collection'],Care:['Farm health','Feed inventory','Brooder care','Quarantine & recovery'],Business:['Sales','Production & profitability','Receipts','Finances & budgets'],'Farm & Family':['Dogs, cats & litters','Farm projects','Personal planner','Household planner'],Chores:['Daily chores','Farm calendar','Hatch calendar'],Admin:['Backup','Search records','Trash & restore','Edit records']});
+const LABELS={'Incubator management':'🔒 Incubator status / lockdown','Incubation':'🥚 Set eggs / log readings','Hatch results':'🐣 Record hatch results','Hatch to nursery':'Move hatch to nursery','Flock & pens':'Flock & pens','Quick log':'Quick log'};
+const STATES=Object.freeze(['Available','Incubating','Lockdown','Hatching','Cleaning','Maintenance']);
+const normalize=s=>String(s||'').trim().replace(/^♻️\s*/,'');
+function actions(group,active,available){const allowed=new Set(available.map(normalize));return (PRIORITIES[group]||[]).filter(x=>x!==active&&allowed.has(x)).slice(0,4);}
+function scopedMachine(r,s){return !!r?.id&&r.farm_id===s.farm&&r.record_type==='hatch'&&r.payload?.fv_incubator===true&&!r.payload._fv_trashed_at&&typeof r.payload.name==='string'&&!!r.payload.name.trim();}
+function machinePatch(r,s,state){if(!s?.manager||!scopedMachine(r,s)||!STATES.includes(state))throw Error('Choose a valid saved incubator and status.');return {...r.payload,state};}
+const COLS='id,farm_id,record_type,payload';
+async function verify(s,current){if(!current()||!s.manager)throw Error('Manager session changed.');const r=await s.api.auth.getUser();if(!current()||r.error||r.data?.user?.id!==s.uid)throw Error('Account could not be verified.');}
+async function readMachines(s,current){
+ await verify(s,current);const result=[],ids=new Set();
+ for(let offset=0;offset<10000;offset+=500){if(!current())throw Error('Session changed.');const q=await s.api.from('farm_records').select(COLS).eq('farm_id',s.farm).eq('record_type','hatch').contains('payload',{fv_incubator:true}).order('id').range(offset,offset+499);
+  if(!current()||q.error||!Array.isArray(q.data))throw Error('Incubator load not confirmed.');
+  for(const item of q.data){if(!item?.id||item.farm_id!==s.farm||item.record_type!=='hatch'||item.payload?.fv_incubator!==true||ids.has(item.id))throw Error('Incubator records cannot be verified.');ids.add(item.id);if(!item.payload._fv_trashed_at){if(!scopedMachine(item,s))throw Error('An incubator record needs review.');result.push(item);}}
+  if(q.data.length<500)return result.sort((a,b)=>a.payload.name.localeCompare(b.payload.name)||String(a.id).localeCompare(String(b.id)));
+ }throw Error('Incubator list exceeds safe load limit.');
+}
+const canonical=v=>v&&typeof v==='object'?Array.isArray(v)?v.map(canonical):Object.fromEntries(Object.keys(v).sort().map(k=>[k,canonical(v[k])])):v;
+async function writeMachine(s,current,r,state){
+ const payload=machinePatch(r,s,state);await verify(s,current);if(!current())throw Error('Session changed.');
+ const q=await s.api.from('farm_records').update({payload}).eq('farm_id',s.farm).eq('record_type','hatch').eq('id',r.id).eq('payload',JSON.stringify(r.payload)).select(COLS).single();
+ if(!current()||q.error||!scopedMachine(q.data,s)||q.data.id!==r.id||JSON.stringify(canonical(q.data.payload))!==JSON.stringify(canonical(payload)))throw Error('Status save not confirmed. Refresh before retrying.');
+ return q.data;
+}
+if(typeof module==='object'&&module.exports)Object.assign(module.exports,{nav610Actions:actions,nav610MachinePatch:machinePatch,nav610ReadMachines:readMachines,nav610WriteMachine:writeMachine,nav610States:STATES});
+const doc=root.document;if(!doc)return;
+function boot(){
+ const $=id=>doc.getElementById(id),groups=$('fv46groups'),sub=$('fv46sub'),machinePanel=$('fv461Panel');if(!groups||!sub||!machinePanel||$('fv610NavStyles'))return;
+ const make=(tag,value,parent)=>{const e=doc.createElement(tag);if(value!==undefined)e.textContent=String(value);parent?.append(e);return e;};
+ const button=(value,parent,fn)=>{const e=make('button',value,parent);e.type='button';e.addEventListener('click',fn);return e;};
+ const style=make('style',String.raw`
+ .fv610-shortcuts{border:1px solid var(--fv605-border,#cbd8cc);border-radius:10px;padding:12px;margin:12px 0;background:var(--fv605-surface,#f4f7f1);min-width:0}
+ .fv610-shortcuts h3,.fv610-machine h3{margin:0 0 8px;font-size:1rem}.fv610-actions{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,160px),1fr));gap:8px}
+ .fv610-actions button,.fv610-machine button{margin:0;white-space:normal;min-width:0}.fv610-jump{margin-top:10px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+ .fv610-jump select{width:auto;min-width:0;max-width:100%;flex:1 1 200px;margin:0}.fv610-machine[hidden]{display:none!important}
+ .fv610-machine{padding:12px;margin:12px 0;border:1px solid var(--fv605-border,#ccd9ca);border-radius:10px;min-width:0;background:var(--fv605-surface,#f4f7f1)}
+ .fv610-machine-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,225px),1fr));gap:10px;margin-top:10px}
+ .fv610-machine-card{border:1px solid var(--fv605-border,#cbd8cc);border-radius:8px;padding:12px;min-width:0;overflow-wrap:anywhere;background:var(--fv605-surface,#fff)}
+ .fv610-machine-card h4{margin:0 0 4px}.fv610-machine-card .fv610-state{font-weight:700;margin:0 0 10px}.fv610-machine-card select{width:100%;min-width:0}
+ .fv610-machine-card .fv610-buttons{display:flex;flex-wrap:wrap;gap:7px;margin-top:8px}.fv610-machine-card .fv610-buttons button{flex:1 1 110px}
+ @media(max-width:999px){body.fv46[data-fv610-nav="ready"] #fv46nav{position:static}body.fv46[data-fv610-nav="ready"] #fv46sub{max-height:116px;overflow:auto;align-content:flex-start}.fv610-actions{grid-template-columns:repeat(2,minmax(0,1fr))}}
+ `,doc.head);style.id='fv610NavStyles';
+ const section=make('section',undefined);section.id='fv610MachineStatus';section.className='fv610-machine';section.hidden=true;section.setAttribute('aria-label','Quick incubator status');
+ (machinePanel.querySelector('h2')||machinePanel.firstElementChild)?.after(section);
+ make('h3','🔒 Quick incubator status',section);make('p','Record the machine’s status here without editing its registration. Lockdown applies to the machine; verify all batches in it. This does not control the physical incubator or change eggs, dates or hatch results.',section).className='muted';
+ const refresh=button('Refresh incubator status',section,()=>load());const status=make('p','',section);status.setAttribute('role','status');const list=make('div',undefined,section);list.className='fv610-machine-list';
+ const nav=make('nav',undefined);nav.id='fv610Shortcuts';nav.className='fv610-shortcuts';nav.setAttribute('aria-label','Section shortcuts');
+ let navKey='',machineKey='',machineAPI=null,serial=0,busy=false,rows=null,opened=false;
+ function session(){const b=root.__fvBreedingResultsBridge?.();if(!b?.api||!b?.me?.id||!b?.ctx?.farm_id||$('viewer')?.classList.contains('hidden'))return null;const farm=String(b.ctx.farm_id),uid=String(b.me.id),manager=b.manager===true;return {api:b.api,farm,uid,manager,key:farm+'|'+uid+'|'+manager};}
+ function same(s,t){const a=session();return !!a&&a.manager&&a.key===s.key&&a.key===machineKey&&a.api===s.api&&a.api===machineAPI&&serial===t&&opened;}
+ const navButtons=()=>Array.from(sub.querySelectorAll('button')).filter(x=>!x.hidden&&!x.disabled);
+ const groupName=()=>normalize(groups.querySelector('button[aria-current="true"]')?.textContent);
+ function go(label,key){const s=session();if(!s||s.key!==key)return;navButtons().find(b=>normalize(b.textContent)===label)?.click();}
+ function paintNav(s){const group=groupName(),current=navButtons().find(b=>b.getAttribute('aria-current')==='true'),active=normalize(current?.textContent);
+  const pair=GROUPS[group]?.find(p=>p[0]===active),target=pair&&$(pair[1]);const buttons=navButtons(),available=buttons.map(b=>normalize(b.textContent));
+  if(!s||!target||!target.getClientRects().length||!active){nav.remove();navKey='';delete doc.body.dataset.fv610Nav;return;}
+  const key=s.key+'|'+group+'|'+active+'|'+available.join('|');if(key===navKey&&nav.parentElement===target)return;navKey=key;
+  nav.replaceChildren();make('h3',group+' shortcuts',nav);
+  const grid=make('div',undefined,nav);grid.className='fv610-actions';
+  if(group==='Home'&&typeof root.fv46Navigate==='function')button('🔒 Incubator status / lockdown',grid,()=>{if(session()?.key===s.key)root.fv46Navigate('fv461Panel');});
+  for(const label of actions(group,active,available))button(LABELS[label]||label,grid,()=>go(label,s.key));
+  const jump=make('label',undefined,nav);jump.className='fv610-jump';make('span','Go to another '+group.toLowerCase()+' page',jump);const select=make('select',undefined,jump);select.setAttribute('aria-label','All '+group+' pages');for(const name of available){const o=make('option',name,select);o.value=name;}select.value=active;select.addEventListener('change',()=>go(select.value,s.key));
+  const h=Array.from(target.children).find(e=>e.tagName==='H2'||e.tagName==='H3');if(h)h.after(nav);else target.prepend(nav);doc.body.dataset.fv610Nav='ready';
+ }
+ function clear(){serial++;busy=false;rows=null;opened=false;list.replaceChildren();status.textContent='';section.hidden=true;refresh.disabled=true;}
+ function controls(){refresh.disabled=busy||!opened;for(const e of list.querySelectorAll('button,select'))e.disabled=busy||!rows||e.dataset.unavailable==='true';}
+ function draw(){list.replaceChildren();if(!opened||!rows)return;const s=session();if(!s?.manager||s.key!==machineKey||s.api!==machineAPI)return;
+  if(!rows.length){make('p','No registered incubators. Register a machine below first; a manually named batch alone does not register the incubator.',list);return;}
+  for(const r of rows){const p=r.payload,card=make('article',undefined,list);card.className='fv610-machine-card';card.dataset.machineId=r.id;
+   make('h4',p.name,card);make('p','Saved status: '+(STATES.includes(p.state)?p.state:'Not recorded'),card).className='fv610-state';
+   const label=make('label','Change status',card),select=make('select',undefined,label);select.setAttribute('aria-label',p.name+' status');
+   const blank=make('option','Choose status',select);blank.value='';blank.disabled=true;for(const st of STATES){const o=make('option',st,select);o.value=st;}select.value=STATES.includes(p.state)?p.state:'';
+   const buttons=make('div',undefined,card);buttons.className='fv610-buttons';const save=button('Save status',buttons,()=>change(r,select.value));save.className='secondary';
+   if(p.state!=='Lockdown')button('Mark lockdown',buttons,()=>change(r,'Lockdown'));
+  }controls();
+ }
+ async function load(){const s=session();if(!s?.manager||s.key!==machineKey||s.api!==machineAPI||!opened||busy)return;const t=++serial;busy=true;rows=null;list.replaceChildren();status.textContent='Loading registered incubators…';controls();try{const data=await readMachines(s,()=>same(s,t));if(!same(s,t))return;rows=data;status.textContent=rows.length+' registered incubator(s) loaded.';draw();}catch{if(same(s,t)){rows=null;status.textContent='Could not verify incubators. Refresh to retry.';}}finally{if(same(s,t)){busy=false;controls();}}}
+ async function change(r,state){const s=session();if(!s?.manager||s.key!==machineKey||s.api!==machineAPI||!opened||busy||!rows||!rows.some(x=>x.id===r.id)||!STATES.includes(state))return;if(state===r.payload.state){status.textContent='Status already saved.';return;}if(!root.confirm('Record '+r.payload.name+' as '+state+'? Only the saved machine status changes.'))return;
+  const t=++serial;busy=true;controls();status.textContent='Saving machine status…';let saved=false;try{await writeMachine(s,()=>same(s,t),r,state);if(!same(s,t))return;saved=true;rows=await readMachines(s,()=>same(s,t));if(!same(s,t))return;status.textContent='Saved: '+r.payload.name+' · '+state+'. Batch records unchanged.';draw();$('fv461Load')?.click();}
+  catch{if(same(s,t)){rows=null;list.replaceChildren();status.textContent=saved?'Status saved, but refresh failed. Refresh before continuing.':'Save not confirmed. Refresh before retrying.';}}
+  finally{if(same(s,t)){busy=false;controls();}}
+ }
+ function sync(){const s=session(),k=s?.key||'';paintNav(s);
+  if(k!==machineKey||s?.api!==machineAPI){clear();machineKey=k;machineAPI=s?.api||null;}
+  const visible=!!s?.manager&&machinePanel.getClientRects().length>0;
+  if(!visible&&opened)clear();if(visible&&!opened){opened=true;section.hidden=false;void load();}
+ }
+ const originalStatus=$('fv461Status');if(originalStatus&&typeof root.MutationObserver==='function')new root.MutationObserver(()=>{if(opened&&!busy&&originalStatus.textContent==='Incubator saved.')void load();}).observe(originalStatus,{childList:true,characterData:true,subtree:true});
+ root.setInterval(sync,300);sync();
+}
+if(doc.readyState==='loading')doc.addEventListener('DOMContentLoaded',boot,{once:true});else boot();
+})(typeof window==='undefined'?globalThis:window);
