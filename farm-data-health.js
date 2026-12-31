@@ -25,7 +25,7 @@ function scan(rows,farm,today){
  const seen=new Set();
  for(const r of rows){if(r?.farm_id!==farm||!r.id||seen.has(r.id)||!types.includes(r.record_type)||!r.payload||typeof r.payload!=='object'||Array.isArray(r.payload))throw Error('Invalid or incomplete farm snapshot.');seen.add(r.id);}
  const real=rows.filter(r=>present(r.payload)&&!practice(r.payload)),issues=[];
- function issue(category,severity,headline,detail,records){issues.push({category,severity,headline,detail,records});}
+ function issue(category,severity,headline,detail,records,extra={}){issues.push({category,severity,headline,detail,records,...extra});}
  const birds=real.filter(r=>r.record_type==='bird'),pens=real.filter(r=>r.record_type==='pen'),hatches=real.filter(r=>r.record_type==='hatch');
  const penIds=new Map(pens.map(r=>[text(r.id),r])),aliases=new Map(),strong=new Map(),occupancy=new Map(pens.map(r=>[text(r.id),0]));
  function alias(map,k,id){if(!k)return;const s=map.get(k)||new Set();s.add(id);map.set(k,s);}
@@ -39,13 +39,15 @@ function scan(rows,farm,today){
   if(a.kind==='assigned'){assigned++;occupancy.set(a.id,occupancy.get(a.id)+1);}
   else if(a.kind==='unassigned'){unassigned++;issue('housing','review','No pen assigned: '+title(r),'This active bird is not assigned to saved housing. It may be intentional.',[ref(r)]);}
   else {unresolved++;issue('housing','attention','Housing link needs review: '+title(r),(a.kind==='ambiguous'?'Multiple saved pens match ':'No active saved pen matches ')+'“'+raw+'”. This bird is not included in a named pen count.',[ref(r)]);}
-  const missing=[];
-  if(placeholder(first(p,'id','bird_id','birdId')))missing.push('bird ID');
-  if(placeholder(first(p,'name','birdName','bird_name')))missing.push('name');
-  if(placeholder(first(p,'breed')))missing.push('breed');
-  if(placeholder(first(p,'sex')))missing.push('sex (may be too young to know)');
-  if(!validDate(first(p,'hatch_date','hatchDate'))||first(p,'hatch_date','hatchDate')>today)missing.push('known/valid hatch date');
-  if(missing.length)issue('details','review','Profile details: '+title(r),'Review when known: '+missing.join(', ')+'. Do not guess.',[ref(r)]);
+  const missing=[],fields=[];
+  const field=(key,label,value,unknownAllowed=false)=>{missing.push(label);fields.push({key,label,value,unknownAllowed});};
+  if(placeholder(first(p,'id','bird_id','birdId')))field('id','bird ID',first(p,'id','bird_id','birdId'));
+  if(placeholder(first(p,'name','birdName','bird_name')))field('name','name',first(p,'name','birdName','bird_name'));
+  if(placeholder(first(p,'breed')))field('breed','breed',first(p,'breed'));
+  if(placeholder(first(p,'sex')))field('sex','sex (may be too young to know)',first(p,'sex'),true);
+  const hatchDate=first(p,'hatch_date','hatchDate');
+  if(!validDate(hatchDate)||hatchDate>today)field('hatch_date','known/valid hatch date',hatchDate,placeholder(hatchDate));
+  if(missing.length)issue('details','review','Profile details: '+title(r),'Review when known: '+missing.join(', ')+'. Do not guess.',[ref(r)],{missingFields:fields});
  }
  for(const [key,rs] of groupBy(birds,r=>norm(first(r.payload,'id','bird_id','birdId'))).entries())if(rs.length>1&&!placeholder(key))issue('duplicate','attention','Repeated bird ID: '+key,rs.length+' active profiles use the same recorded registration ID. Verify before editing or merging anything.',rs.map(r=>ref(r)));
  const birdFingerprint=r=>{const p=r.payload,n=first(p,'name','birdName','bird_name'),b=first(p,'breed'),s=first(p,'sex'),d=first(p,'hatch_date','hatchDate'),a=resolve(first(p,'pen','pen_id','penId','pen_name'));return ![n,b,s].some(placeholder)&&validDate(d)&&d<=today&&a.kind==='assigned'?JSON.stringify([norm(n),norm(b),norm(s),d,a.id]):'';};
@@ -114,6 +116,60 @@ function sample(today){
  const farm='phase613-local-example',row=(id,record_type,payload)=>({id,farm_id:farm,record_type,payload,created_at:today}),day=addDays(today,-30);
  return {farm,rows:[row('pen1','pen',{name:'North Yard'}),row('pen2','pen',{name:'Copper Yard'}),row('bird1','bird',{name:'Copper hen',id:'C-01',breed:'Marans',sex:'Hen/Female',hatch_date:day,pen:'pen2'}),row('bird2','bird',{name:'Copper hen duplicate',id:'C-01',breed:'Marans',sex:'Unknown',pen:'missing-pen'}),row('bird3','bird',{name:'Young pullet',id:'C-02',breed:'Silkie',sex:'Unknown'}),row('batch1','hatch',{incubation_batch:true,name:'Copper batch',species:'Chicken',breed:'Marans',incubator:'Hatch House',eggs_set:12,set_date:day,days:21}),row('batch2','hatch',{incubation_batch:true,name:'Copper batch',species:'Chicken',breed:'Marans',incubator:'Hatch House',eggs_set:12,set_date:day,days:21}),row('group1','hatch',{nursery_group:true,name:'Silkie nursery',hatch_date:day,hatched_count:4,brooder_pen_id:'pen1'}),row('loss1','hatch',{brooder_group_event:true,action:'loss',group_id:'group1',count:5})]};
 }
+/* Phase 61.4: deterministic review tasks and separate manager-only status metadata. */
+const reviewTable='fv_cleanup_reviews',reviewCols='farm_id,finding_key,review_state,version,updated_by,updated_at';
+const reviewStates=new Set(['pending','reviewed','intentional_unknown']);
+const keyValid=k=>typeof k==='string'&&/^[a-f0-9]{64}$/.test(k);
+const canonical=v=>Array.isArray(v)?v.map(canonical):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,canonical(v[k])])):v;
+async function hash(value){
+ const bytes=new TextEncoder().encode(JSON.stringify(canonical(value)));
+ const digest=await root.crypto.subtle.digest('SHA-256',bytes);
+ return [...new Uint8Array(digest)].map(x=>x.toString(16).padStart(2,'0')).join('');
+}
+async function cleanupTasks(report,rows){
+ const byId=new Map(rows.map(r=>[text(r.id),r])),links=new Map(),items=[];
+ for(const r of rows){if(!present(r.payload)||practice(r.payload))continue;for(const id of new Set(['batch_id','group_id','incubation_batch_id','nursery_group_id'].map(k=>text(r.payload[k])).filter(Boolean))){const arr=links.get(id)||[];arr.push(r);links.set(id,arr);}}
+ for(const x of report.issues){
+  const refs=x.records.slice().sort((a,b)=>a.id.localeCompare(b.id));
+  if(!x.missingFields?.length){
+   const related=new Map();for(const r of refs){for(const source of [byId.get(r.id),...(links.get(r.id)||[])])if(source)related.set(text(source.id),source);}
+   const src=[...related.values()].sort((a,b)=>String(a.id).localeCompare(String(b.id))).map(r=>[r.id,r.record_type,r.payload]);
+   items.push({category:x.category,severity:x.severity,headline:x.headline,detail:x.detail,records:refs,unknownAllowed:false,signature:['fv614/general',x.category,x.severity,norm(x.headline),norm(x.detail),refs.map(r=>r.id),src]});
+  }else for(const f of x.missingFields){
+   items.push({category:x.category,severity:x.severity,headline:refs[0].title+' · '+f.label,detail:f.unknownAllowed?'Leave this field unknown until you have reliable information.':'Review the missing or invalid field in the original profile. Do not guess.',records:refs,unknownAllowed:f.unknownAllowed===true,signature:['fv614/bird-field',refs[0].id,f.key,f.value,f.unknownAllowed]});
+  }
+ }
+ const out=[],seen=new Set();
+ for(let i=0;i<items.length;i+=100){const group=await Promise.all(items.slice(i,i+100).map(async item=>{const {signature,...task}=item;return {...task,key:await hash(signature)};}));for(const task of group)if(!seen.has(task.key)){seen.add(task.key);out.push(task);}}
+ return out;
+}
+function validReview(row,farm){return row?.farm_id===farm&&keyValid(row.finding_key)&&reviewStates.has(row.review_state)&&Number.isSafeInteger(row.version)&&row.version>=1&&typeof row.updated_by==='string'&&row.updated_by.length>0&&typeof row.updated_at==='string';}
+async function verifyReview(s,guard){if(!s?.manager||!s.api||!s.uid||!s.farm||!guard())throw Error('Manager session changed.');const result=await s.api.auth.getUser();if(result.error||result.data?.user?.id!==s.uid||!guard())throw Error('Account changed.');}
+async function readReviews(s,guard){
+ await verifyReview(s,guard);const marks=new Map();
+ for(let i=0;i<30000;i+=500){if(!guard())throw Error('Session changed.');
+  const {data,error}=await s.api.from(reviewTable).select(reviewCols).eq('farm_id',s.farm).order('finding_key',{ascending:true}).range(i,i+499);
+  if(error||!Array.isArray(data)||data.length>500||!guard())throw Error('Review states unavailable.');
+  for(const row of data){if(!validReview(row,s.farm)||marks.has(row.finding_key))throw Error('Review state scope changed.');marks.set(row.finding_key,row);}
+  if(data.length<500){await verifyReview(s,guard);return marks;}
+ }
+ throw Error('Review state limit reached. No partial list displayed.');
+}
+function stateFor(task,marks){const state=marks.get(task.key)?.review_state||'pending';return state==='intentional_unknown'&&!task.unknownAllowed?'pending':state;}
+function reviewSummary(tasks,marks){const total=tasks.length,pending=tasks.filter(t=>stateFor(t,marks)==='pending').length,unknown=tasks.filter(t=>stateFor(t,marks)==='intentional_unknown').length;return {total,pending,unknown,reviewed:total-pending-unknown};}
+async function saveReview(s,guard,task,state,prior){
+ if(!keyValid(task?.key)||!reviewStates.has(state)||state==='intentional_unknown'&&!task.unknownAllowed||prior&&(!validReview(prior,s.farm)||prior.finding_key!==task.key))throw Error('Invalid review action.');
+ await verifyReview(s,guard);
+ const next=prior?prior.version+1:1;
+ let q=s.api.from(reviewTable);
+ const patch={review_state:state,updated_by:s.uid,version:next,updated_at:new Date().toISOString()};
+ if(prior)q=q.update(patch).eq('farm_id',s.farm).eq('finding_key',task.key).eq('version',prior.version);
+ else q=q.insert({farm_id:s.farm,finding_key:task.key,...patch});
+ const {data,error}=await q.select(reviewCols).maybeSingle();
+ if(error||!guard()||!validReview(data,s.farm)||data.finding_key!==task.key||data.review_state!==state||data.version!==next||data.updated_by!==s.uid)throw Error('Review save not confirmed. Refresh status to resolve conflicts.');
+ await verifyReview(s,guard);return data;
+}
+
 function boot(doc){
  const $=id=>doc.getElementById(id),panel=$('fv613Panel');if(!panel)return;
  const run=$('fv613Run'),example=$('fv613Sample'),filter=$('fv613Filter'),status=$('fv613Status'),stats=$('fv613Stats'),list=$('fv613Issues'),summary=$('fv613Housing'),more=$('fv613More');
@@ -122,10 +178,59 @@ function boot(doc){
  const same=(a,b)=>!!a&&!!b&&a.uid===b.uid&&a.farm===b.farm&&a.api===b.api;
  const visible=()=>!panel.hidden&&!panel.classList.contains('fv46off')&&panel.getClientRects().length>0;
  let current=null,version=0,data=null,sampleMode=false,busy=false,open=false,limit=60;
- function clear(){version++;data=null;busy=false;sampleMode=false;limit=60;filter.value='all';stats.replaceChildren();list.replaceChildren();summary.replaceChildren();more.hidden=true;}
- function sync(){const s=scope(),show=!!s&&visible();if(!(same(s,current)||!s&&!current)||open&&!show){clear();current=s;status.textContent=s?'Run a fresh check of saved records.':'Sign in as an owner / manager to review farm records.';}open=show;run.disabled=!s||busy;example.disabled=!s||busy;filter.disabled=!s||busy||!data;}
+ function clear(){version++;data=null;busy=false;sampleMode=false;resetCleanup();limit=60;filter.value='all';stats.replaceChildren();list.replaceChildren();summary.replaceChildren();more.hidden=true;}
+ function sync(){const s=scope(),show=!!s&&visible();if(!(same(s,current)||!s&&!current)||open&&!show){clear();current=s;status.textContent=s?'Run a fresh check of saved records.':'Sign in as an owner / manager to review farm records.';}open=show;run.disabled=!s||busy||reviewBusy;example.disabled=!s||busy||reviewBusy;filter.disabled=!s||busy||reviewBusy||!data;cleanupControlsSync();}
  const valid=(s,v)=>same(scope(),s)&&same(current,s)&&version===v&&visible();
  function button(host,label,action){const b=el(host,'button',label,'secondary');b.type='button';b.onclick=action;return b;}
+ // The original report remains read-only; this checklist saves only separate review metadata.
+ const cleanupBar=el(status.parentElement,'section',null,'card');cleanupBar.id='fv614Bar';cleanupBar.hidden=true;status.after(cleanupBar);
+ el(cleanupBar,'h3','Farm Cleanup Center');
+ const cleanupControls=el(cleanupBar,'div',null,'fv613-actions');
+ const cleanupToggle=button(cleanupControls,'Open cleanup checklist',()=>toggleCleanup());
+ const stateLabel=el(cleanupControls,'label','Cleanup status');const stateFilter=el(stateLabel,'select',null);stateFilter.id='fv614State';
+ for(const [v,label] of [['pending','Pending'],['reviewed','Reviewed'],['intentional_unknown','Intentionally unknown'],['all','All cleanup tasks']]){const o=el(stateFilter,'option',label);o.value=v;}
+ const reviewReload=button(cleanupControls,'Refresh review status',()=>loadCleanup());
+ const exportButton=button(cleanupControls,'Export review statuses',()=>exportReviews());
+ const reviewStats=el(cleanupBar,'p',null);reviewStats.id='fv614Stats';
+ const reviewNotice=el(cleanupBar,'p',null,'muted');reviewNotice.id='fv614Notice';reviewNotice.setAttribute('role','status');
+ let cleanupMode=false,reviewBusy=false,reviewReady=false,reviewNoticeText='',tasks=[],marks=new Map(),sourceRows=null;
+ function resetCleanup(){cleanupMode=false;reviewBusy=false;reviewReady=false;reviewNoticeText='';sourceRows=null;tasks=[];marks=new Map();stateFilter.value='pending';reviewStats.textContent='';reviewNotice.textContent='';cleanupBar.hidden=true;}
+ function cleanupControlsSync(){cleanupBar.hidden=!data||!current;cleanupToggle.textContent=cleanupMode?'Back to health report':'Open cleanup checklist';cleanupToggle.disabled=busy||reviewBusy;
+  stateLabel.hidden=!cleanupMode;reviewReload.hidden=!cleanupMode;exportButton.hidden=!cleanupMode||sampleMode;reviewStats.hidden=!cleanupMode;reviewNotice.hidden=!cleanupMode;
+  stateFilter.disabled=!reviewReady||reviewBusy;reviewReload.disabled=reviewBusy||!data;exportButton.disabled=!reviewReady||reviewBusy;
+ }
+ function exportReviews(){if(sampleMode||!reviewReady||reviewBusy||!valid(current,version))return;const value={format:'flockvault-cleanup-reviews-v1',farm_id:current.farm,exported_at:new Date().toISOString(),reviews:[...marks.values()]};const href=URL.createObjectURL(new Blob([JSON.stringify(value,null,2)],{type:'application/json'})),a=doc.createElement('a');a.href=href;a.download='FlockVault-Cleanup-Reviews-'+data.today+'.json';a.click();root.setTimeout(()=>URL.revokeObjectURL(href),1000);}
+ function toggleCleanup(){if(!data||busy||reviewBusy||!valid(current,version))return;cleanupMode=!cleanupMode;limit=60;filter.value='all';stateFilter.value='pending';if(cleanupMode){void loadCleanup();}else draw();}
+ async function loadCleanup(){const s=current,v=version;if(!cleanupMode||!data||!sourceRows||reviewBusy||!valid(s,v))return;
+  reviewBusy=true;reviewReady=false;reviewNoticeText=sampleMode?'Preparing fictional checklist…':'Loading saved cleanup statuses…';draw();sync();
+  try{const next=await cleanupTasks(data,sourceRows),loaded=sampleMode?marks:await readReviews(s,()=>valid(s,v)&&cleanupMode);if(!valid(s,v)||!cleanupMode)return;tasks=next;marks=loaded;reviewReady=true;reviewNoticeText=sampleMode?'Sample only: review decisions are temporary and never saved to the cloud.':'Saved review statuses sync across this farm’s owners and managers. Reviewed means acknowledged, not corrected.';
+  }catch{if(valid(s,v)&&cleanupMode){tasks=[];marks=new Map();reviewReady=false;reviewNoticeText='Could not verify saved review statuses. Refresh review status or return to the health report; no unsaved decisions are assumed.';}}
+  finally{if(valid(s,v)&&cleanupMode){reviewBusy=false;draw();sync();}}
+ }
+ async function markTask(task,state){const s=current,v=version;if(!reviewReady||reviewBusy||!cleanupMode||!tasks.includes(task)||!valid(s,v)||state==='intentional_unknown'&&!task.unknownAllowed)return;
+  reviewBusy=true;reviewNoticeText=sampleMode?'Recording temporary sample decision…':'Saving review status…';draw();sync();
+  try{let row;if(sampleMode){row={finding_key:task.key,review_state:state,version:(marks.get(task.key)?.version||0)+1};}
+   else row=await saveReview(s,()=>valid(s,v)&&cleanupMode,task,state,marks.get(task.key));if(!valid(s,v)||!cleanupMode)return;marks.set(task.key,row);reviewNoticeText=sampleMode?'Sample decision recorded. No cloud write.':'Review status saved. Original farm record unchanged.';
+  }catch{if(valid(s,v)&&cleanupMode){reviewReady=false;reviewNoticeText='Save not confirmed. Refresh review status before making another decision.';}}
+  finally{if(valid(s,v)&&cleanupMode){reviewBusy=false;draw();sync();}}
+ }
+ function drawCleanup(){
+  list.replaceChildren();reviewNotice.textContent=reviewNoticeText;reviewStats.textContent='';
+  if(!reviewReady){more.hidden=true;return;}
+  const counts=reviewSummary(tasks,marks);reviewStats.textContent=counts.pending+' pending · '+counts.reviewed+' reviewed · '+counts.unknown+' intentionally unknown · '+counts.total+' current tasks';
+  const found=tasks.filter(t=>(filter.value==='all'||filter.value===t.category)&&(stateFilter.value==='all'||stateFor(t,marks)===stateFilter.value));
+  if(!found.length)el(list,'p','No cleanup tasks match this filter. Resolved findings disappear on a new health check.');
+  for(const t of found.slice(0,limit)){const item=el(list,'article',null,'card fv613-item');item.dataset.fv614Key=t.key;const state=stateFor(t,marks);el(item,'span',(state==='pending'?'Pending':state==='reviewed'?'Reviewed':'Intentionally unknown')+' · '+categories[t.category],'fv613-tag');el(item,'h3',t.headline);el(item,'p',t.detail);
+   for(const r of t.records.slice(0,12)){const line=el(item,'div',null,'fv613-link');el(line,'span',r.title+' · Record ID: '+r.id);if(!sampleMode){const link=button(line,'Review saved record',()=>jump(r,current,version));link.disabled=reviewBusy;}}
+   if(t.records.length>12)el(item,'p','Plus '+(t.records.length-12)+' additional matches.');
+   const actions=el(item,'div',null,'fv613-actions');
+   if(state==='pending'){button(actions,'Mark reviewed',()=>markTask(t,'reviewed')).disabled=reviewBusy;if(t.unknownAllowed)button(actions,'Mark intentionally unknown',()=>markTask(t,'intentional_unknown')).disabled=reviewBusy;}
+   else button(actions,'Reopen task',()=>markTask(t,'pending')).disabled=reviewBusy;
+  }
+  more.hidden=found.length<=limit;more.disabled=reviewBusy;more.textContent='Show more ('+Math.max(0,found.length-limit)+' remaining)';
+ }
+ stateFilter.onchange=()=>{limit=60;draw();};
+
  async function jump(r,s,v){if(sampleMode||!valid(s,v))return;const {data,error}=await s.api.auth.getUser().catch(()=>({error:true}));if(error||data?.user?.id!==s.uid||!valid(s,v))return;root.fv46Navigate?.(r.route);const target=$(r.route);if(!target)return;
   const still=()=>same(scope(),s)&&!target.hidden&&!target.classList.contains('fv46off')&&target.getClientRects().length>0;
   if(r.route==='incubationPanel')$('incReload')?.click();
@@ -139,13 +244,14 @@ function boot(doc){
   el(summary,'p','Saved housing counts only. Nursery group counts are separate and are not added to individual profiles. This is not a physical headcount.','muted');
   const details=el(summary,'details',null);el(details,'summary','View '+c.pens+' housing counts');for(const p of data.penCounts)el(details,'p',p.name+' — '+p.count+' registered bird(s)');
   const selected=filter.value,found=data.issues.filter(x=>selected==='all'||x.category===selected);status.textContent=(sampleMode?'SAMPLE ONLY · fictional data · no cloud records read. ':'Saved snapshot · '+data.today+' CT · ')+data.issues.length+' finding(s). '+c.excluded+' archived / inactive / test rows omitted. '+(data.issues.length===0?'No issues found by these checks.':'Review findings before making changes.');
+  cleanupControlsSync();if(cleanupMode){drawCleanup();return;}more.disabled=false;
   if(!found.length)el(list,'p',selected==='all'?'No findings in this checked snapshot.':'No findings in this category.');
   for(const x of found.slice(0,limit)){const item=el(list,'article',null,'card fv613-item');el(item,'span',(x.severity==='attention'?'Needs attention':'Optional review')+' · '+categories[x.category],'fv613-tag');el(item,'h3',x.headline);el(item,'p',x.detail);for(const r of x.records.slice(0,12)){const line=el(item,'div',null,'fv613-link');el(line,'span',r.title+' · Record ID: '+r.id);if(!sampleMode)button(line,'Review saved record',()=>jump(r,current,version));}if(x.records.length>12)el(item,'p','Plus '+(x.records.length-12)+' additional matches. Narrow the source view using Smart Search.');}
   more.hidden=found.length<=limit;more.textContent='Show more ('+Math.max(0,found.length-limit)+' remaining)';
  }
- async function refresh(demo){sync();const s=current;if(!s||busy||!visible())return;clear();const v=version;busy=true;status.textContent=demo?'Preparing local sample…':'Checking authorized farm records…';sync();try{const day=centralDay();if(demo){const x=sample(day);data=scan(x.rows,x.farm,day);sampleMode=true;}else{const rows=await read(s,()=>valid(s,v));if(!valid(s,v))return;data=scan(rows,s.farm,day);}if(valid(s,v))draw();}catch{if(valid(s,v)){data=null;sampleMode=false;stats.replaceChildren();list.replaceChildren();summary.replaceChildren();more.hidden=true;status.textContent='Could not complete a verified check. No partial results shown. Sign in again or retry.';}}finally{if(version===v&&same(scope(),s)&&same(current,s)){busy=false;sync();}}}
+ async function refresh(demo){sync();const s=current;if(!s||busy||reviewBusy||!visible())return;clear();const v=version;busy=true;status.textContent=demo?'Preparing local sample…':'Checking authorized farm records…';sync();try{const day=centralDay();if(demo){const x=sample(day);data=scan(x.rows,x.farm,day);sourceRows=x.rows;sampleMode=true;}else{const rows=await read(s,()=>valid(s,v));if(!valid(s,v))return;data=scan(rows,s.farm,day);sourceRows=rows;}if(valid(s,v))draw();}catch{if(valid(s,v)){data=null;sampleMode=false;resetCleanup();stats.replaceChildren();list.replaceChildren();summary.replaceChildren();more.hidden=true;status.textContent='Could not complete a verified check. No partial results shown. Sign in again or retry.';}}finally{if(version===v&&same(scope(),s)&&same(current,s)){busy=false;sync();}}}
  run.onclick=()=>refresh(false);example.onclick=()=>refresh(true);filter.onchange=()=>{limit=60;draw();};more.onclick=()=>{limit+=60;draw();};
  root.fv613Sync=sync;root.setInterval(sync,250);sync();
 }
-if(typeof module!=='undefined')module.exports={scan,read,sample,categories};else if(root.document)boot(root.document);
+if(typeof module!=='undefined')module.exports={scan,read,sample,categories,cleanupTasks,readReviews,saveReview,stateFor,reviewSummary};else if(root.document)boot(root.document);
 })(typeof window==='undefined'?globalThis:window);
