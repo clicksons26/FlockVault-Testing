@@ -170,6 +170,52 @@ async function saveReview(s,guard,task,state,prior){
  await verifyReview(s,guard);return data;
 }
 
+/* Phase 61.4.1: scoped bird corrections using the existing profile history format. */
+const profileFields=['name','breed','sex','hatch_date','pen'];
+function birdDetails(r){const p=r.payload;return {name:first(p,'name','birdName','bird_name'),breed:first(p,'breed'),sex:first(p,'sex'),hatch_date:first(p,'hatch_date','hatchDate'),pen:first(p,'pen','pen_id','penId','pen_name')};}
+function editableBird(r){return r?.record_type==='bird'&&r.payload&&present(r.payload)&&!practice(r.payload);}
+function editablePens(rows){return rows.filter(r=>r.record_type==='pen'&&present(r.payload)&&!practice(r.payload));}
+function correctionPayload(r,changes,rows,today,uid){
+ if(!editableBird(r)||!uid||!validDate(today)||!changes||Array.isArray(changes)||!Object.keys(changes).length)throw Error('No valid correction selected.');
+ const old=r.payload,next={...old};
+ for(const [key,value] of Object.entries(changes)){
+  if(!profileFields.includes(key)||typeof value!=='string')throw Error('This field is protected.');
+  const v=value.trim();
+  if(['name','breed'].includes(key)&&(!v||v.length>120))throw Error('Enter a name or breed of up to 120 characters.');
+  if(key==='sex'&&!['Hen/Female','Roo/Male','Unknown',''].includes(v))throw Error('Select a valid sex or leave it unknown.');
+  if(key==='hatch_date'&&v&&(!validDate(v)||v>today))throw Error('Choose a valid hatch date that is not in the future.');
+  if(key==='pen'){
+   const p=v?editablePens(rows).find(x=>x.id===v&&x.farm_id===r.farm_id):null;
+   if(v&&!p)throw Error('Selected housing is no longer available. Run a fresh check.');
+   // Existing housing readers accept both the saved record ID and the app's pen ID.
+   const all=editablePens(rows),preferred=p?String(p.payload.id||p.id):'';
+   const matches=p?all.filter(x=>[x.id,x.payload.id,x.payload.pen_id,x.payload.penId,x.payload.uuid].some(y=>norm(y)===norm(preferred))):[];
+   const dest=p?(matches.length===1?preferred:String(p.id)):null;
+   next.pen=dest;
+   for(const alias of ['pen_id','penId','pen_name'])if(Object.hasOwn(old,alias))next[alias]=alias==='pen_name'?(p?title(p):null):dest;
+  }else{
+   next[key]=key==='hatch_date'&&!v?null:v;
+   const aliases=key==='name'?['birdName','bird_name']:key==='hatch_date'?['hatchDate']:[];
+   for(const a of aliases)if(Object.hasOwn(old,a))next[a]=next[key];
+  }
+ }
+ const now=new Date().toISOString(),prior={...old};delete prior._fv_451_history;
+ next._fv_451_history=[...(Array.isArray(old._fv_451_history)?old._fv_451_history.slice(-14):[]),{at:now,action:'edit bird profile',previous:prior}];
+ next._fv_451_modified_at=now;next._fv_451_modified_by=uid;next._fv_profile_edited_at=now;next._fv_profile_edited_by=uid;
+ return next;
+}
+async function saveCorrection(s,guard,r,changes,today){
+ await verifyReview(s,guard);
+ if(r.farm_id!==s.farm||!editableBird(r))throw Error('Record scope changed.');
+ const rows=await read(s,guard),fresh=rows.find(x=>x.id===r.id);
+ if(!editableBird(fresh)||JSON.stringify(canonical(fresh.payload))!==JSON.stringify(canonical(r.payload)))throw Error('This bird changed since the check. Cancel and run a new check.');
+ const payload=correctionPayload(fresh,changes,rows,today,s.uid);
+ await verifyReview(s,guard);
+ const {data,error}=await s.api.from('farm_records').update({payload}).eq('farm_id',s.farm).eq('record_type','bird').eq('id',r.id).eq('payload',JSON.stringify(fresh.payload)).select('id,farm_id,record_type,payload').single();
+ if(error||!data||data.id!==r.id||data.farm_id!==s.farm||data.record_type!=='bird'||JSON.stringify(canonical(payload))!==JSON.stringify(canonical(data.payload)))throw Error('Edit not confirmed. Cancel and run a fresh check before retrying.');
+ return data;
+}
+
 function boot(doc){
  const $=id=>doc.getElementById(id),panel=$('fv613Panel');if(!panel)return;
  const run=$('fv613Run'),example=$('fv613Sample'),filter=$('fv613Filter'),status=$('fv613Status'),stats=$('fv613Stats'),list=$('fv613Issues'),summary=$('fv613Housing'),more=$('fv613More');
@@ -177,12 +223,12 @@ function boot(doc){
  const scope=()=>{const b=root.__fvBreedingResultsBridge?.();return b?.manager===true&&b.api&&b.me?.id&&b.ctx?.farm_id&&!$('viewer')?.classList.contains('hidden')?{api:b.api,uid:String(b.me.id),farm:String(b.ctx.farm_id),manager:true}:null;};
  const same=(a,b)=>!!a&&!!b&&a.uid===b.uid&&a.farm===b.farm&&a.api===b.api;
  const visible=()=>!panel.hidden&&!panel.classList.contains('fv46off')&&panel.getClientRects().length>0;
- let current=null,version=0,data=null,sampleMode=false,busy=false,open=false,limit=60;
- function clear(){version++;data=null;busy=false;sampleMode=false;resetCleanup();limit=60;filter.value='all';stats.replaceChildren();list.replaceChildren();summary.replaceChildren();more.hidden=true;}
+ let current=null,version=0,data=null,sampleMode=false,busy=false,open=false,limit=60,editor=null;
+ function clear(){if(editor){const d=editor;editor=null;d.close();d.remove();}version++;data=null;busy=false;sampleMode=false;resetCleanup();limit=60;filter.value='all';stats.replaceChildren();list.replaceChildren();summary.replaceChildren();more.hidden=true;}
  function sync(){const s=scope(),show=!!s&&visible();if(!(same(s,current)||!s&&!current)||open&&!show){clear();current=s;status.textContent=s?'Run a fresh check of saved records.':'Sign in as an owner / manager to review farm records.';}open=show;run.disabled=!s||busy||reviewBusy;example.disabled=!s||busy||reviewBusy;filter.disabled=!s||busy||reviewBusy||!data;cleanupControlsSync();}
  const valid=(s,v)=>same(scope(),s)&&same(current,s)&&version===v&&visible();
  function button(host,label,action){const b=el(host,'button',label,'secondary');b.type='button';b.onclick=action;return b;}
- // The original report remains read-only; this checklist saves only separate review metadata.
+ // The original report remains read-only; review status and explicit profile corrections are separate.
  const cleanupBar=el(status.parentElement,'section',null,'card');cleanupBar.id='fv614Bar';cleanupBar.hidden=true;status.after(cleanupBar);
  el(cleanupBar,'h3','Farm Cleanup Center');
  const cleanupControls=el(cleanupBar,'div',null,'fv613-actions');
@@ -200,20 +246,68 @@ function boot(doc){
   stateFilter.disabled=!reviewReady||reviewBusy;reviewReload.disabled=reviewBusy||!data;exportButton.disabled=!reviewReady||reviewBusy;
  }
  function exportReviews(){if(sampleMode||!reviewReady||reviewBusy||!valid(current,version))return;const value={format:'flockvault-cleanup-reviews-v1',farm_id:current.farm,exported_at:new Date().toISOString(),reviews:[...marks.values()]};const href=URL.createObjectURL(new Blob([JSON.stringify(value,null,2)],{type:'application/json'})),a=doc.createElement('a');a.href=href;a.download='FlockVault-Cleanup-Reviews-'+data.today+'.json';a.click();root.setTimeout(()=>URL.revokeObjectURL(href),1000);}
- function toggleCleanup(){if(!data||busy||reviewBusy||!valid(current,version))return;cleanupMode=!cleanupMode;limit=60;filter.value='all';stateFilter.value='pending';if(cleanupMode){void loadCleanup();}else draw();}
- async function loadCleanup(){const s=current,v=version;if(!cleanupMode||!data||!sourceRows||reviewBusy||!valid(s,v))return;
+ function toggleCleanup(){if(!data||busy||reviewBusy||editor||!valid(current,version))return;cleanupMode=!cleanupMode;limit=60;filter.value='all';stateFilter.value='pending';if(cleanupMode){void loadCleanup();}else draw();}
+ async function loadCleanup(){const s=current,v=version;if(!cleanupMode||!data||!sourceRows||reviewBusy||editor||!valid(s,v))return;
   reviewBusy=true;reviewReady=false;reviewNoticeText=sampleMode?'Preparing fictional checklist…':'Loading saved cleanup statuses…';draw();sync();
   try{const next=await cleanupTasks(data,sourceRows),loaded=sampleMode?marks:await readReviews(s,()=>valid(s,v)&&cleanupMode);if(!valid(s,v)||!cleanupMode)return;tasks=next;marks=loaded;reviewReady=true;reviewNoticeText=sampleMode?'Sample only: review decisions are temporary and never saved to the cloud.':'Saved review statuses sync across this farm’s owners and managers. Reviewed means acknowledged, not corrected.';
   }catch{if(valid(s,v)&&cleanupMode){tasks=[];marks=new Map();reviewReady=false;reviewNoticeText='Could not verify saved review statuses. Refresh review status or return to the health report; no unsaved decisions are assumed.';}}
   finally{if(valid(s,v)&&cleanupMode){reviewBusy=false;draw();sync();}}
  }
- async function markTask(task,state){const s=current,v=version;if(!reviewReady||reviewBusy||!cleanupMode||!tasks.includes(task)||!valid(s,v)||state==='intentional_unknown'&&!task.unknownAllowed)return;
+ async function markTask(task,state){const s=current,v=version;if(!reviewReady||reviewBusy||editor||!cleanupMode||!tasks.includes(task)||!valid(s,v)||state==='intentional_unknown'&&!task.unknownAllowed)return;
   reviewBusy=true;reviewNoticeText=sampleMode?'Recording temporary sample decision…':'Saving review status…';draw();sync();
   try{let row;if(sampleMode){row={finding_key:task.key,review_state:state,version:(marks.get(task.key)?.version||0)+1};}
    else row=await saveReview(s,()=>valid(s,v)&&cleanupMode,task,state,marks.get(task.key));if(!valid(s,v)||!cleanupMode)return;marks.set(task.key,row);reviewNoticeText=sampleMode?'Sample decision recorded. No cloud write.':'Review status saved. Original farm record unchanged.';
   }catch{if(valid(s,v)&&cleanupMode){reviewReady=false;reviewNoticeText='Save not confirmed. Refresh review status before making another decision.';}}
   finally{if(valid(s,v)&&cleanupMode){reviewBusy=false;draw();sync();}}
  }
+  function recordActions(line,r){
+  const saved=sourceRows?.find(x=>x.id===r.id);
+  if(editableBird(saved))button(line,'✏️ Edit bird details',()=>openCorrection(saved)).disabled=reviewBusy||!!editor;
+  if(!sampleMode)button(line,'Review saved record',()=>jump(r,current,version)).disabled=reviewBusy||!!editor;
+ }
+ function openCorrection(r){
+  const s=current,v=version,demo=sampleMode;if(!cleanupMode||!reviewReady||reviewBusy||editor||!valid(s,v)||!editableBird(r))return;
+  const d=el(doc.body,'dialog',null);editor=d;d.id='fv6141Edit';d.style.cssText='width:440px;max-width:calc(100vw - 28px);max-height:88vh;overflow:auto;box-sizing:border-box;padding:16px';
+  const form=el(d,'form',null),info=birdDetails(r),fields={};
+  el(form,'h3','Edit bird · '+title(r));el(form,'p',demo?'SAMPLE ONLY · changes are temporary.':'Only explicitly changed fields will be saved. The previous profile is preserved in edit history.');
+  el(form,'p','Registration ID: '+(first(r.payload,'id','bird_id','birdId')||'not recorded')+' · linked IDs and hatch/nursery ledgers are protected.','muted');
+  function field(key,label,options){
+   const l=el(form,'label',label);l.style.cssText='display:block;margin:8px 0';const input=el(l,options?'select':'input',null);input.name=key;input.style.cssText='display:block;width:100%;box-sizing:border-box';
+   if(options){for(const [val,name] of options){const o=el(input,'option',name);o.value=val;}if(key==='sex'&&!options.some(x=>x[0]===info.sex)){const o=el(input,'option',info.sex+' (saved)');o.value=info.sex;}input.value=key==='pen'?'__keep':info[key];}
+   else{input.value=info[key];input.maxLength=120;if(key==='hatch_date'){input.placeholder='YYYY-MM-DD';input.maxLength=10;}}
+   fields[key]=input;
+  }
+  field('name','Bird name');field('breed','Breed');field('sex','Sex',[['','Not recorded'],['Hen/Female','Hen / female'],['Roo/Male','Roo / male'],['Unknown','Unknown']]);field('hatch_date','Hatch date (YYYY-MM-DD, blank if unknown)');
+  field('pen','Assigned pen',[['__keep','Keep current: '+(info.pen||'Unassigned')],['','Unassigned'],...editablePens(sourceRows).map(p=>[p.id,title(p)+' · '+p.id.slice(0,8)])]);
+  const msg=el(form,'p',null);msg.setAttribute('role','status');const save=el(form,'button','Save corrections');save.type='submit';const cancel=button(form,'Cancel',()=>d.close());
+  const initial=Object.fromEntries(Object.entries(fields).map(([k,e])=>[k,e.value]));
+  const guard=()=>editor===d&&valid(s,v)&&cleanupMode&&sampleMode===demo;
+  let saving=false;
+  d.addEventListener('cancel',e=>{if(saving)e.preventDefault();});
+  d.addEventListener('close',()=>{if(editor===d)editor=null;d.remove();if(valid(s,v))sync();});
+  form.onsubmit=async e=>{
+   e.preventDefault();if(saving||!guard())return;
+   const changes=Object.fromEntries(Object.entries(fields).filter(([k,e])=>e.value!==initial[k]).map(([k,e])=>[k,e.value]));
+   if(!Object.keys(changes).length){msg.textContent='No changes to save.';return;}
+   saving=true;save.disabled=true;cancel.disabled=true;msg.textContent='Verifying correction…';
+   try{
+    correctionPayload(r,changes,sourceRows,centralDay(),demo?'sample':s.uid);
+    if(demo){const patch=correctionPayload(r,changes,sourceRows,centralDay(),'sample');sourceRows=sourceRows.map(x=>x.id===r.id?{...x,payload:patch}:x);}
+    else await saveCorrection(s,guard,r,changes,centralDay());
+    if(!guard())return;
+    editor=null;d.close();d.remove();reviewBusy=true;reviewReady=false;reviewNoticeText='Correction saved. Rechecking findings…';draw();sync();
+    try{
+     if(!demo){try{await root.__fvRefreshBirdViews?.();}catch{/* Recheck from the server even if another dashboard failed to refresh. */}
+      const rows=await read(s,()=>valid(s,v)&&cleanupMode);if(!valid(s,v))return;sourceRows=rows;}
+     data=scan(sourceRows,demo?r.farm_id:s.farm,centralDay());
+     reviewBusy=false;await loadCleanup();
+     if(valid(s,v)&&reviewReady){reviewNoticeText=demo?'Sample corrected. Nothing saved to the cloud.':'Correction saved and verified. Checklist refreshed; fixed findings disappear automatically.';draw();sync();}
+    }catch{if(valid(s,v)){clear();status.textContent='Correction saved, but recheck failed. Run a new health check before further edits.';sync();}}
+   }catch(e){if(guard()){msg.textContent=e.message||'Correction not confirmed. Run a fresh check.';saving=false;save.disabled=false;cancel.disabled=false;}}
+  };
+  d.showModal();sync();
+ }
+
  function drawCleanup(){
   list.replaceChildren();reviewNotice.textContent=reviewNoticeText;reviewStats.textContent='';
   if(!reviewReady){more.hidden=true;return;}
@@ -221,7 +315,7 @@ function boot(doc){
   const found=tasks.filter(t=>(filter.value==='all'||filter.value===t.category)&&(stateFilter.value==='all'||stateFor(t,marks)===stateFilter.value));
   if(!found.length)el(list,'p','No cleanup tasks match this filter. Resolved findings disappear on a new health check.');
   for(const t of found.slice(0,limit)){const item=el(list,'article',null,'card fv613-item');item.dataset.fv614Key=t.key;const state=stateFor(t,marks);el(item,'span',(state==='pending'?'Pending':state==='reviewed'?'Reviewed':'Intentionally unknown')+' · '+categories[t.category],'fv613-tag');el(item,'h3',t.headline);el(item,'p',t.detail);
-   for(const r of t.records.slice(0,12)){const line=el(item,'div',null,'fv613-link');el(line,'span',r.title+' · Record ID: '+r.id);if(!sampleMode){const link=button(line,'Review saved record',()=>jump(r,current,version));link.disabled=reviewBusy;}}
+   for(const r of t.records.slice(0,12)){const line=el(item,'div',null,'fv613-link');el(line,'span',r.title+' · Record ID: '+r.id);recordActions(line,r);}
    if(t.records.length>12)el(item,'p','Plus '+(t.records.length-12)+' additional matches.');
    const actions=el(item,'div',null,'fv613-actions');
    if(state==='pending'){button(actions,'Mark reviewed',()=>markTask(t,'reviewed')).disabled=reviewBusy;if(t.unknownAllowed)button(actions,'Mark intentionally unknown',()=>markTask(t,'intentional_unknown')).disabled=reviewBusy;}
@@ -249,9 +343,9 @@ function boot(doc){
   for(const x of found.slice(0,limit)){const item=el(list,'article',null,'card fv613-item');el(item,'span',(x.severity==='attention'?'Needs attention':'Optional review')+' · '+categories[x.category],'fv613-tag');el(item,'h3',x.headline);el(item,'p',x.detail);for(const r of x.records.slice(0,12)){const line=el(item,'div',null,'fv613-link');el(line,'span',r.title+' · Record ID: '+r.id);if(!sampleMode)button(line,'Review saved record',()=>jump(r,current,version));}if(x.records.length>12)el(item,'p','Plus '+(x.records.length-12)+' additional matches. Narrow the source view using Smart Search.');}
   more.hidden=found.length<=limit;more.textContent='Show more ('+Math.max(0,found.length-limit)+' remaining)';
  }
- async function refresh(demo){sync();const s=current;if(!s||busy||reviewBusy||!visible())return;clear();const v=version;busy=true;status.textContent=demo?'Preparing local sample…':'Checking authorized farm records…';sync();try{const day=centralDay();if(demo){const x=sample(day);data=scan(x.rows,x.farm,day);sourceRows=x.rows;sampleMode=true;}else{const rows=await read(s,()=>valid(s,v));if(!valid(s,v))return;data=scan(rows,s.farm,day);sourceRows=rows;}if(valid(s,v))draw();}catch{if(valid(s,v)){data=null;sampleMode=false;resetCleanup();stats.replaceChildren();list.replaceChildren();summary.replaceChildren();more.hidden=true;status.textContent='Could not complete a verified check. No partial results shown. Sign in again or retry.';}}finally{if(version===v&&same(scope(),s)&&same(current,s)){busy=false;sync();}}}
+ async function refresh(demo){sync();const s=current;if(!s||busy||reviewBusy||editor||!visible())return;clear();const v=version;busy=true;status.textContent=demo?'Preparing local sample…':'Checking authorized farm records…';sync();try{const day=centralDay();if(demo){const x=sample(day);data=scan(x.rows,x.farm,day);sourceRows=x.rows;sampleMode=true;}else{const rows=await read(s,()=>valid(s,v));if(!valid(s,v))return;data=scan(rows,s.farm,day);sourceRows=rows;}if(valid(s,v))draw();}catch{if(valid(s,v)){data=null;sampleMode=false;resetCleanup();stats.replaceChildren();list.replaceChildren();summary.replaceChildren();more.hidden=true;status.textContent='Could not complete a verified check. No partial results shown. Sign in again or retry.';}}finally{if(version===v&&same(scope(),s)&&same(current,s)){busy=false;sync();}}}
  run.onclick=()=>refresh(false);example.onclick=()=>refresh(true);filter.onchange=()=>{limit=60;draw();};more.onclick=()=>{limit+=60;draw();};
  root.fv613Sync=sync;root.setInterval(sync,250);sync();
 }
-if(typeof module!=='undefined')module.exports={scan,read,sample,categories,cleanupTasks,readReviews,saveReview,stateFor,reviewSummary};else if(root.document)boot(root.document);
+if(typeof module!=='undefined')module.exports={scan,read,sample,categories,cleanupTasks,readReviews,saveReview,stateFor,reviewSummary,editableBird,birdDetails,correctionPayload,saveCorrection};else if(root.document)boot(root.document);
 })(typeof window==='undefined'?globalThis:window);
