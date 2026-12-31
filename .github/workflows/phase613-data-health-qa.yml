@@ -1,0 +1,36 @@
+name: Phase 61.3 BETA farm data health QA
+on:
+  push:
+    branches: [phase613-data-health-dev]
+permissions:
+  contents: read
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Read-only health check and regression tests
+        run: |
+          node --check farm-data-health.js
+          node --check daily-overview.js
+          node --check service-worker.js
+          node tests/test-phase613-data-health.cjs
+          node tests/test-phase612-smart-search.cjs
+          node tests/test-dashboard-navigation.cjs
+          node tests/test-phase584-workload.cjs
+          node tests/test-phase585-nursery.cjs
+          node tests/test-farm-projects.cjs
+          node tests/test-family-reptiles.cjs
+          node tests/test-breeding-planner.cjs
+      - name: Synthetic desktop and mobile browser tests
+        run: |
+          node tests/build-phase613-browser.cjs
+          node tests/build-phase612-browser.cjs
+          node tests/build-phase611-browser.cjs
+          node tests/build-phase610-browser.cjs
+          python3 -m http.server 8765 --bind 127.0.0.1 >/tmp/fv613-http.log 2>&1 &
+          server=$!
+          trap 'kill "$server" || true' EXIT
+          for i in 1 2 3 4 5; do curl -fsS http://127.0.0.1:8765/tests/phase613-data-health-fixture.generated.html >/dev/null && break; sleep 1; done
+          node tests/run-phase613-browser.cjs
