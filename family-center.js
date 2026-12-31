@@ -258,7 +258,7 @@
     if(view==='reminders')button(a,'+ Plan a care entry',()=>openForm('event'));
   }
   function card(r,parent) {
-    const d=r.detail||{};const el=make('article',undefined,parent);el.className='card fvfamily-card';el.dataset.fv612Record=String(r.id);
+    const d=r.detail||{};const el=make('article',undefined,parent);el.className='card fvfamily-card';el.setAttribute('data-fv612-record',String(r.id));
     make('h3',nice(r),el);
     if(r.archived_at) make('p','Archived',el).className='muted';
     if(['pet','puppy'].includes(r.kind))showPhoto(photoFor(r.id),el);
