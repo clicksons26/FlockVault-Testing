@@ -1,0 +1,3 @@
+# Phase 61.1 — Dashboard cleanup
+
+Presentation-only. Existing dashboard shortcut and favorite nodes are arranged near the top, followed by the Smart Farm Assistant. Alerts and the daily checklist stay visible, reminder filter inputs are expandable, and the important four farm counts remain visible with additional counts and legacy detail reports collapsed by default. Private finance retains its original manager-only wrapper. Mobile group/page controls use a compact grid with 44px targets; existing navigation and user preferences are unchanged. Disclosure choices reset when account/farm/role changes and on reload; no saved preference writes or schema changes. All existing handlers, record reads and mutations stay in their original modules.

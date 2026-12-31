@@ -243,3 +243,99 @@ function boot(){
 }
 if(doc.readyState==='loading')doc.addEventListener('DOMContentLoaded',boot,{once:true});else boot();
 })(typeof window==='undefined'?globalThis:window);
+
+/* Phase 61.1 — presentation-only dashboard cleanup. Existing nodes and handlers are retained. */
+(function(root){
+'use strict';
+const doc=root.document;
+if(!doc||typeof root.HTMLElement!=='function')return;
+const STYLE=`
+#commandCenter[data-fv611-ready] .fv611-section-title{font-size:1.05rem;margin:0}
+#commandCenter[data-fv611-ready] .fv611-snapshot-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin:16px 0 10px}
+#commandCenter[data-fv611-ready] .fv611-snapshot-head button{margin:0}
+#commandCenter[data-fv611-ready] .command-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,135px),1fr));gap:8px}
+#commandCenter[data-fv611-ready] .command-tile{min-width:0;padding:10px;background:var(--fv605-selected,#eef3eb);border-color:var(--fv605-border,#d5ded2);overflow-wrap:anywhere}
+#commandCenter[data-fv611-ready] .command-tile strong{font-size:1.5rem;color:var(--fv605-nav,#31583a)}
+#commandCenter[data-fv611-ready] .command-details{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr));align-items:start;gap:8px;margin-top:8px}
+#commandCenter[data-fv611-ready] .command-details>div{padding:0;background:var(--fv605-surface,#f8faf6);border-color:var(--fv605-border,#d5ded2);min-width:0;overflow-wrap:anywhere}
+#commandCenter .fv611-disclosure{border:1px solid var(--fv605-border,#d5ded2);border-radius:10px;background:var(--fv605-surface,#f8faf6);margin:8px 0;min-width:0;overflow-wrap:anywhere}
+#commandCenter .command-details>div>.fv611-disclosure{border:0;margin:0;background:transparent}
+#commandCenter .fv611-disclosure>summary,#commandCenter .fv611-reminder-settings>summary,#commandCenter #fv526Assistant>details>summary{cursor:pointer;padding:12px;font-weight:650;min-height:44px;line-height:1.4;color:var(--fv605-nav,#31583a)}
+#commandCenter .fv611-disclosure>summary:focus-visible,#commandCenter .fv611-reminder-settings>summary:focus-visible,#commandCenter #fv526Assistant>details>summary:focus-visible{outline:2px solid var(--fv605-accent,#345d43);outline-offset:2px;border-radius:6px}
+#commandCenter .fv611-disclosure-body{padding:0 12px 12px}
+#commandCenter .fv611-disclosure:not([open])>.fv611-disclosure-body{display:none!important}
+#commandCenter .fv611-disclosure-body h3{font-size:1rem;margin:12px 0 6px}
+#commandCenter .fv611-assistant-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0}
+#commandCenter .fv611-assistant-actions button{margin:0;min-height:44px}
+#commandCenter .fv611-reminder-settings{border:1px solid var(--fv605-border,#d5ded2);border-radius:8px;margin:8px 0;padding:0 8px 0}
+#commandCenter .fv611-reminder-settings[open]{padding-bottom:12px}
+#commandCenter .fv611-reminder-heading{margin:16px 0 4px}
+#commandCenter .fv611-reminder-list{margin:0 0 12px}
+#commandCenter #fv526Assistant,#commandCenter #fv551Dashboard,#commandCenter .fv606-favorites{margin:10px 0;background:var(--fv605-surface,#f8faf7);border-color:var(--fv605-border,#d5ded2);min-width:0}
+#commandCenter .fv606-top{gap:6px}
+#commandCenter .fv606-top button{margin:0;min-height:40px;padding:8px 10px}
+#commandCenter .fv610-actions button,#commandCenter #fv551Dashboard button,#fvDailyOverviewPanel .fv604-actions button{min-height:44px}
+#commandCenter[data-fv611-ready] [hidden],#commandCenter[data-fv611-ready] .hidden{display:none!important}
+#fvDailyOverviewPanel .fv604-actions button{margin:0;white-space:normal}
+#fvDailyOverviewPanel .fv604-entry{overflow-wrap:anywhere}
+@media(max-width:999px){
+ body.fv46[data-fv610-nav="ready"] #fv46nav{padding:10px}
+ body.fv46[data-fv610-nav="ready"] #fv46groups{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;margin-top:6px}
+ body.fv46[data-fv610-nav="ready"] #fv46groups button{margin:0;padding:6px 3px;font-size:.84rem;min-height:44px;min-width:0;overflow-wrap:anywhere}
+ body.fv46[data-fv610-nav="ready"] #fv46sub{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;max-height:104px}
+ body.fv46[data-fv610-nav="ready"] #fv46sub button{margin:0;padding:7px;min-height:44px;min-width:0;overflow-wrap:anywhere;white-space:normal}
+ body.fv46[data-fv610-nav="ready"] #fv551Nav:not([hidden]){width:100%;margin:6px 0;min-height:44px}
+ #commandCenter[data-fv611-ready] .command-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #commandCenter[data-fv611-ready] .command-details{grid-template-columns:minmax(0,1fr)}
+ #commandCenter .fv611-reminder-list{max-height:340px!important}
+ #commandCenter .fv611-assistant-actions button{flex:1 1 110px;min-width:0;white-space:normal}
+ #commandCenter .fv606-top button{white-space:normal}
+ #commandCenter .fv610-shortcuts h3{font-size:.95rem}
+}
+@media(max-width:350px){body.fv46[data-fv610-nav="ready"] #fv46groups{grid-template-columns:repeat(2,minmax(0,1fr))}}
+`;
+function boot(){
+ const $=id=>doc.getElementById(id),host=$('commandCenter');if(!host||host.dataset.fv611Ready)return;
+ const title=host.querySelector('h2'),counts=host.querySelector(':scope > .command-grid'),details=host.querySelector(':scope > .command-details'),refresh=$('ccRefresh');
+ if(!title||!counts||!details||!refresh)return;
+ const el=(tag,text,cls)=>{const e=doc.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e;};
+ const style=el('style',STYLE);style.id='fv611DashboardStyle';doc.head.append(style);
+ host.dataset.fv611Ready='true';title.textContent='🌿 Farm Dashboard · Phase 61.1';
+ const disclosures=[];
+ function disclosure(label,id){
+  const d=el('details',undefined,'fv611-disclosure');d.id=id;
+  d.append(el('summary',label));const body=el('div',undefined,'fv611-disclosure-body');d.append(body);disclosures.push(d);return {d,body};
+ }
+ // Keep important totals accessible while placing the less-used totals behind one disclosure.
+ const extra=disclosure('More flock totals','fv611MoreCounts'),moreGrid=el('div',undefined,'command-grid');
+ const low=['ccGroupGraduated','ccSold','ccBrooders','ccPhotos'].map(id=>$(id)?.closest('.command-tile')).filter(tile=>tile?.parentElement===counts);
+ if(low.length){extra.body.append(moreGrid);counts.after(extra.d);for(const tile of low)moreGrid.append(tile);}
+ // No wrapper ever changes an existing role-dependent hidden flag, especially private finance.
+ const groups=[['ccSpecies','Flock, pens & brooder breakdown','fv611FlockDetails'],['ccHatches','Eggs, broody hens & hatches','fv611HatchDetails'],['ccActivity','Recent farm activity','fv611ActivityDetails'],['ccMoney','Private finance snapshot','fv611FinanceDetails']];
+ for(const [id,label,sectionId] of groups){
+  const box=$(id)?.parentElement;if(!box||box.parentElement!==details)continue;
+  const old=Array.from(box.childNodes),group=disclosure(label,sectionId);
+  for(const child of old)group.body.append(child);box.append(group.d);
+ }
+ const head=el('div',undefined,'fv611-snapshot-head'),h=el('h3','Farm at a glance','fv611-section-title');
+ head.append(h,refresh);counts.before(head);
+ // Keep the existing explanatory note and status with the saved metrics.
+ const note=Array.from(host.children).find(x=>x.tagName==='P'&&x.classList.contains('muted')&&x.textContent.startsWith('Live read-only overview'));
+ const status=$('ccStatus');
+ if(note)head.after(note);if(status)counts.after(status);
+ // The existing favorites/buttons are moved, never recreated. This retains their saved settings,
+ // manager-only visibility, data, handlers and navigation destinations.
+ const after=(anchor,e)=>{if(e&&anchor&&e.parentElement===host&&anchor.parentElement===host&&anchor.nextElementSibling!==e)anchor.after(e);return e&&e.parentElement===host?e:anchor;};
+ let scope='';
+ function sync(){
+  const b=root.__fvBreedingResultsBridge?.(),signed=!!b?.me?.id&&!!b?.ctx?.farm_id&&!$('viewer')?.classList.contains('hidden'),key=signed?String(b.me.id)+'|'+String(b.ctx.farm_id)+'|'+String(b.manager===true):'';
+  if(key!==scope){scope=key;for(const d of disclosures)d.open=false;}
+  if(!signed||!host.getClientRects().length)return;
+  const nav=$('fv610Shortcuts'),fav=host.querySelector(':scope > .fv606-favorites'),quick=$('fv551Dashboard'),assistant=$('fv526Assistant');
+  let anchor=title;if(nav?.parentElement===host)anchor=after(anchor,nav);
+  anchor=after(anchor,fav);anchor=after(anchor,quick);anchor=after(anchor,assistant);
+ }
+ root.setInterval(sync,300);sync();
+}
+if(doc.readyState==='loading')doc.addEventListener('DOMContentLoaded',boot,{once:true});else boot();
+})(typeof window==='undefined'?globalThis:window);
