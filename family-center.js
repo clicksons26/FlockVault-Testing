@@ -258,7 +258,7 @@
     if(view==='reminders')button(a,'+ Plan a care entry',()=>openForm('event'));
   }
   function card(r,parent) {
-    const d=r.detail||{};const el=make('article',undefined,parent);el.className='card fvfamily-card';
+    const d=r.detail||{};const el=make('article',undefined,parent);el.className='card fvfamily-card';el.setAttribute('data-fv612-record',String(r.id));
     make('h3',nice(r),el);
     if(r.archived_at) make('p','Archived',el).className='muted';
     if(['pet','puppy'].includes(r.kind))showPhoto(photoFor(r.id),el);
@@ -556,6 +556,7 @@
   $('fvFamilyRefresh').onclick=refresh;$('fvFamilyExport').onclick=exportPrivate;
   $('fvFamilySearch').addEventListener('input',render);$('fvFamilyArchived').addEventListener('change',render);
   window.fvFamilyRefresh=()=>{sync();refresh();};
+  window.fv612FamilyFocus=async id=>{const s=sync();if(!s)return;for(let i=0;busy&&i<40&&session()?.key===s.key;i++)await new Promise(resolve=>setTimeout(resolve,150));if(!loaded&&!busy)await refresh();if(session()?.key!==s.key||busy||!panel.getClientRects().length)return;const r=byId(id);if(!r||r.archived_at)return;$('fvFamilyArchived').checked=false;if(r.kind==='pet')changeView(isReptile(r)?'reptiles':'pets');else if(r.kind==='puppy')changeView('litters',r.parent_id);else if(r.kind==='litter')changeView('litters');else changeView('logs');const hit=[...panel.querySelectorAll('[data-fv612-record]')].find(e=>e.dataset.fv612Record===String(id));if(hit){let parent=hit.parentElement;while(parent&&parent!==panel){if(parent.tagName==='DETAILS')parent.open=true;parent=parent.parentElement;}hit.classList.add('fv612-focus');hit.tabIndex=-1;hit.focus({preventScroll:true});hit.scrollIntoView({block:'center'});setTimeout(()=>hit.classList.remove('fv612-focus'),2500);}};
   setInterval(sync,300);sync();
 })();
 
