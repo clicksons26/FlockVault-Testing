@@ -101,7 +101,7 @@ function boot(){
   const active=rows.filter(r=>!r.archived_at),late=active.filter(r=>overdue(r,t)).length;
   summary.textContent=result.length+' matching project(s) · '+active.filter(r=>r.status==='in_progress').length+' in progress · '+late+' overdue'+(!s.manager?' · Read-only access':'')+(result.length>150?' · First 150 shown; use filters to narrow.':'');
   for(const r of result.slice(0,150)){
-   const card=node('article',undefined,list);card.className='card fv602-entry';
+   const card=node('article',undefined,list);card.className='card fv602-entry';card.dataset.fv612Record=String(r.id);
    const p=progress(r);node('strong',r.title,card);node('p',CATEGORIES[r.category]+' · '+STATES[r.status]+(r.due_date?' · Due '+r.due_date:'')+(r.status==='completed'?(r.completed_on?' · Completed '+r.completed_on:' · Completion date unknown'):'')+(overdue(r,t)?' · OVERDUE':'')+(r.assigned_to?' · '+r.assigned_to:''),card).className='muted';
    node('p',p.stepsDone+'/'+p.stepsTotal+' steps done · '+p.materialsDone+'/'+p.materialsTotal+' materials ready'+(r.budget_estimate!==null?' · Estimate '+dollars(r.budget_estimate):''),card);
    if(p.percent!==null){const bar=node('progress',undefined,card);bar.max=100;bar.value=p.percent;bar.setAttribute('aria-label','Project steps completed '+p.percent+'%');bar.style.cssText='width:100%;height:10px';}

@@ -1,0 +1,43 @@
+name: Phase 61.2 BETA smart search QA
+on:
+  push:
+    branches: [phase612-smart-search-dev]
+permissions:
+  contents: read
+jobs:
+  search:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Read-only search and regression checks
+        run: |
+          node --check smart-search.js
+          node --check service-worker.js
+          node --check family-center.js
+          node --check breeding-planner.js
+          node --check farm-projects.js
+          node tests/test-phase612-smart-search.cjs
+          node tests/test-dashboard-navigation.cjs
+          node tests/test-farm-projects.cjs
+          node tests/test-family-reptiles.cjs
+          node tests/test-breeding-planner.cjs
+          node tests/test-sales-center.cjs
+          node tests/test-task-center.cjs
+      - name: Synthetic desktop and mobile browser checks
+        run: |
+          node tests/build-phase612-browser.cjs
+          node tests/build-phase611-browser.cjs
+          node tests/build-phase610-browser.cjs
+          python3 -m http.server 8765 --bind 127.0.0.1 >/tmp/fv612-http.log 2>&1 &
+          server=$!
+          trap 'kill "$server" || true' EXIT
+          for i in 1 2 3 4 5; do curl -fsS http://127.0.0.1:8765/tests/phase612-search-fixture.generated.html >/dev/null && break; sleep 1; done
+          for fixture in phase612-search-fixture.generated.html phase611-cleanup-fixture.generated.html phase610-navigation-fixture.generated.html; do
+            for size in 1280,900 390,844; do
+              profile=$(mktemp -d)
+              timeout 45s google-chrome --headless --no-sandbox --disable-dev-shm-usage --disable-background-networking --user-data-dir="$profile" --window-size="$size" --virtual-time-budget=20000 --dump-dom "http://127.0.0.1:8765/tests/$fixture" >/tmp/fv612-dom.html 2>/tmp/fv612-chrome.log
+              python3 -c 'import re,sys; h=open("/tmp/fv612-dom.html").read(); m=re.search(r"<pre id=\x22qa-result\x22[^>]*>.*?</pre>",h,re.S); print(m.group(0) if m else "No QA result"); sys.exit(0 if m and "data-qa-result=\x22pass\x22" in h else 1)'
+              rm -rf "$profile"
+            done
+          done
