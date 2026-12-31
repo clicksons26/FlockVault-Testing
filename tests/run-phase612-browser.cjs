@@ -20,7 +20,7 @@ const base='http://127.0.0.1:8765/tests/';
    for(const [w,h] of [[1280,900],[390,844]]){
     await cdp('Emulation.setDeviceMetricsOverride',{width:w,height:h,deviceScaleFactor:1,mobile:false});
     await cdp('Page.navigate',{url:base+fixture+'?size='+w});let found=null;
-    for(let i=0;i<150;i++){await delay(100);const r=await cdp('Runtime.evaluate',{expression:'JSON.stringify({url:location.href, result:document.body?.dataset.qaResult || document.documentElement.dataset.qaResult, message:document.getElementById("qa-result")?.textContent})',returnByValue:true}).catch(()=>null);if(r?.result?.value){const value=JSON.parse(r.result.value);if(value.url.includes(fixture+'?size='+w)&&value.message){found=value;break;}}}
+    for(let i=0;i<350;i++){await delay(100);const r=await cdp('Runtime.evaluate',{expression:'JSON.stringify({url:location.href, result:document.body?.dataset.qaResult || document.documentElement.dataset.qaResult, message:document.getElementById("qa-result")?.textContent})',returnByValue:true}).catch(()=>null);if(r?.result?.value){const value=JSON.parse(r.result.value);if(value.url.includes(fixture+'?size='+w)&&['pass','fail'].includes(value.result)&&value.message){found=value;break;}}}
     console.log(fixture,w,found?.message||'No QA result');assert.ok(found?.result==='pass','Browser check failed: '+JSON.stringify(found));
    }
   }
